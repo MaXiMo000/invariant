@@ -20,6 +20,7 @@ from .config import ConfigError, load_config, validate
 from .evidence import write as write_evidence
 from .signing import SigningError
 from .model import CheckResult, FAIL, PASS, UNVERIFIED, overall
+from .redact import scrub, secrets_in
 
 SCHEMA_VERSION = 1
 EXIT = {PASS: 0, FAIL: 1, UNVERIFIED: 2}
@@ -33,24 +34,26 @@ class EnvRefError(ValueError):
     variable that isn't set."""
 
 
-def _expand_env_refs(value):
+def _expand_env_refs(value, substituted: set):
     """Recursively replaces ${VAR} in string args with os.environ[VAR] --
     so a dsn like `${PROD_DSN}` (whole string) or
     `postgresql://user:${PROD_PASSWORD}@host/db` (partial) never needs its
     credential written into invariant.yaml itself, which typically lives
-    in the repo it's checking.
+    in the repo it's checking. Every value used is added to `substituted`,
+    to be masked in the output.
     """
     if isinstance(value, str):
         def _sub(m: re.Match) -> str:
             var = m.group(1)
             if var not in os.environ:
                 raise EnvRefError(f"${{{var}}} is referenced but {var} is not set")
+            substituted.add(os.environ[var])
             return os.environ[var]
         return _ENV_REF.sub(_sub, value)
     if isinstance(value, dict):
-        return {k: _expand_env_refs(v) for k, v in value.items()}
+        return {k: _expand_env_refs(v, substituted) for k, v in value.items()}
     if isinstance(value, list):
-        return [_expand_env_refs(v) for v in value]
+        return [_expand_env_refs(v, substituted) for v in value]
     return value
 
 
@@ -64,15 +67,20 @@ def run_all(invariants: list[dict]) -> list[CheckResult]:
     for inv in invariants:
         name, check_type = inv["name"], inv["check"]
         started = time.monotonic()
+        secrets: set[str] = set()
         try:
-            args = _expand_env_refs(inv.get("args") or {})
+            substituted: set[str] = set()
+            args = _expand_env_refs(inv.get("args") or {}, substituted)
+            secrets = secrets_in(args, substituted)
             status, detail, evidence = REGISTRY[check_type].run(args)
         except EnvRefError as exc:
             status, detail, evidence = UNVERIFIED, str(exc), {}
         except Exception as exc:  # noqa: BLE001 - a broken check is unverified, not a crash
             status, detail, evidence = UNVERIFIED, f"check raised {exc!r}", {}
-        results.append(CheckResult(name, check_type, status, detail,
-                                   time.monotonic() - started, evidence))
+        # The one place secrets are removed: nothing is printed, hashed or
+        # written before this.
+        results.append(CheckResult(name, check_type, status, scrub(detail, secrets),
+                                   time.monotonic() - started, scrub(evidence, secrets)))
     return results
 
 

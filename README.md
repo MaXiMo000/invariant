@@ -65,10 +65,9 @@ scanning; it wraps tools that already do those honestly:
   what's new.
 - **`sql`** is the trivial case, built in: one query, one expected scalar.
   stdlib `sqlite3` needs nothing extra; a `postgres://` dsn uses `psycopg` if
-  `pip install invariant[postgres]` put it there, and reports `unverified`
-  rather than crashing if it didn't. A dsn's password is stripped before it
-  ever reaches the evidence bundle — the dsn you pass in is used to connect,
-  never written to disk with its credential intact. Not every invariant
+  `pip install "invariant-verify[postgres]"` put it there, and reports
+  `unverified` rather than crashing if it didn't. Connections are read-only
+  (see [Secrets and read-only access](#secrets-and-read-only-access)). Not every invariant
   needs a whole tool behind it. See `examples/recur_invariants.yaml` for two
   real ones run
   against [recur](https://github.com/MaXiMo000/recur)'s actual Postgres
@@ -127,10 +126,30 @@ scanning; it wraps tools that already do those honestly:
         - {name: orders, file_glob: "Orders/*.csv", csv_column: order_id}
   ```
 
+## Secrets and read-only access
+
 Any string arg on any check can reference an environment variable —
 `dsn: ${PROD_DSN}` (whole value) or `dsn: postgresql://user:${PROD_PASSWORD}@host/db`
 (embedded) — so a credential never has to be written into `invariant.yaml`
 itself, which typically lives in the repo being checked.
+
+Before anything is printed, hashed or written, every result's detail and
+evidence is masked (`[REDACTED]`) for: every value substituted from a
+`${VAR}`; the password in any `scheme://user:password@host`; and the value of
+any `name=value` pair whose name looks like a credential (`password=`,
+`token=`, `api_key=`, `sig=`...), which covers URL query strings and
+`host=... password=...` connection strings. Encoded and decoded forms are
+both masked; values under 4 characters are not. This happens once, in the
+runner, so it also covers error messages and whatever a wrapped tool prints.
+The test suite runs every check type with a known secret and asserts it is in
+no output and no bundle file.
+
+Database checks (`sql`, `gdpr_erasure`, `migration_diff`) never write:
+SQLite files open with `mode=ro` (a mistyped path is an error, not a new
+empty database) and every Postgres query runs in a `READ ONLY` transaction,
+so a write is refused by the server. That stops a mistaken query, not a
+hostile config; for a hard guarantee, give invariant a role that can only
+`SELECT`. MySQL is not supported: a `mysql://` dsn is reported unverified.
 
 Four repos that individually prove "this backup works" or "this repo is
 secure" become one config file that proves all of it, with one report and one

@@ -38,6 +38,28 @@ jobs:
       - run: pip install -e . carabiner-sec
       - run: invariant run invariant.yaml
 
+  postgres_readonly:
+    # The database checks against a real server: reads work, writes are
+    # refused by Postgres itself, not by anything invariant parses.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: invariant
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[postgres]"
+      - run: python -m unittest tests.test_redaction -v
+        env:
+          INVARIANT_TEST_POSTGRES_DSN: postgresql://postgres:invariant@127.0.0.1:5432/postgres
+
   postgres_restore:
     # The one check type untested by `dogfood` or `package`: it needs a real
     # dump and firedrill's own container restore, which is slow and

@@ -24,7 +24,7 @@ from invariant.checks import (
     export_contains, filesystem, gdpr_erasure, http, migration_diff, postgres_restore, receipt,
     security_scan, sql,
 )
-from invariant.checks.sql import _redact_dsn
+from invariant.redact import secrets_in
 from invariant.model import FAIL, PASS, UNVERIFIED
 
 
@@ -163,7 +163,7 @@ class TestRunner(unittest.TestCase):
     def test_sqlite_dsn_a_file_path_is_left_alone(self):
         # sqlite dsns are bare file paths -- nothing to redact, and the
         # redaction pass must not mangle a normal path.
-        self.assertEqual(_redact_dsn("/tmp/demo.db"), "/tmp/demo.db")
+        self.assertEqual(secrets_in({"dsn": "/tmp/demo.db"}), set())
 
     def test_a_bad_sqlite_query_is_unverified_not_a_crash(self):
         """Found while building migration_diff: sql.run()'s own
@@ -174,6 +174,7 @@ class TestRunner(unittest.TestCase):
         sql.run() called directly -- exactly what migration_diff.py does
         -- raised instead of returning the (status, detail, evidence)
         tuple its own contract promises."""
+        _make_db(self.db_path, negative_payment=False)
         status, detail, _ = sql.run({
             "dsn": self.db_path, "query": "SELECT * FROM no_such_table", "must_equal": 0,
         })
@@ -181,10 +182,7 @@ class TestRunner(unittest.TestCase):
         self.assertIn("no_such_table", detail)
 
     def test_postgres_dsn_with_no_password_is_left_alone(self):
-        self.assertEqual(
-            _redact_dsn("postgresql://appuser@127.0.0.1/proddb"),
-            "postgresql://appuser@127.0.0.1/proddb",
-        )
+        self.assertEqual(secrets_in({"dsn": "postgresql://appuser@127.0.0.1/proddb"}), set())
 
     def test_evidence_bundle_is_written(self):
         _make_db(self.db_path, negative_payment=False)
@@ -534,14 +532,14 @@ class TestGdprErasure(unittest.TestCase):
         reports that; with it, the connect to the unresolvable host fails.
         Either way the dsn went down the postgres path, came back
         unverified, and its password never reached evidence."""
-        status, detail, evidence = gdpr_erasure.run({
-            "dsn": "postgres://user:pass@host/db", "subject_id": 42,
+        [result] = runner.run_all([{"name": "erased", "check": "gdpr_erasure", "args": {
+            "dsn": "postgres://user:pa55word@host/db", "subject_id": 42,
             "stores": [{"table": "orders", "column": "customer_id"}],
-        })
-        self.assertEqual(status, UNVERIFIED)
-        self.assertTrue("psycopg is not installed" in detail or "could not query postgres" in detail,
-                        detail)
-        self.assertNotIn("pass", evidence["dsn"])  # the password must never reach evidence
+        }}])
+        self.assertEqual(result.status, UNVERIFIED)
+        self.assertTrue("psycopg is not installed" in result.detail
+                        or "could not query postgres" in result.detail, result.detail)
+        self.assertNotIn("pa55word", result.evidence["dsn"])  # the password must never reach evidence
 
     def test_wired_into_the_registry_and_reachable_through_the_runner(self):
         invariants = [{
@@ -658,12 +656,12 @@ class TestMigrationDiff(unittest.TestCase):
         self.assertIn("destination:", detail)
 
     def test_source_dsn_password_is_redacted_in_evidence(self):
-        status, detail, evidence = migration_diff.run({
+        [result] = runner.run_all([{"name": "migrated", "check": "migration_diff", "args": {
             "source": {"dsn": "postgres://user:secret@host/db", "query": "SELECT 1"},
             "destination": {"dsn": self.dest_db, "query": "SELECT COUNT(*) FROM orders_v2"},
-        })
-        self.assertEqual(status, UNVERIFIED)  # psycopg isn't installed in this test env
-        self.assertNotIn("secret", evidence.get("source_dsn", ""))
+        }}])
+        self.assertEqual(result.status, UNVERIFIED)  # no Postgres listening on "host"
+        self.assertNotIn("secret", result.evidence.get("source_dsn", ""))
 
     def test_wired_into_the_registry_and_reachable_through_the_runner(self):
         invariants = [{

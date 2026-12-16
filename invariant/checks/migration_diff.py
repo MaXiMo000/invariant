@@ -21,20 +21,10 @@ Args:
 from __future__ import annotations
 
 from ..model import FAIL, PASS, UNVERIFIED
-from .sql import _PG_SCHEMES, _query_postgres, _query_sqlite, _redact_dsn
+from .sql import scalar
 
 ARGS = {"source": {"dsn": "required", "query": "required"},
         "destination": {"dsn": "required", "query": "required"}, "tolerance": "optional"}
-
-
-def _run_side(spec: dict) -> tuple[object, str | None, str]:
-    dsn = spec["dsn"]
-    query = spec["query"]
-    if dsn.startswith(_PG_SCHEMES):
-        value, err = _query_postgres(dsn, query)
-    else:
-        value, err = _query_sqlite(dsn, query)
-    return value, err, _redact_dsn(dsn)
 
 
 def run(args: dict) -> tuple[str, str, dict]:
@@ -42,11 +32,12 @@ def run(args: dict) -> tuple[str, str, dict]:
     destination = args["destination"]
     tolerance = args.get("tolerance", 0)
 
-    src_value, src_err, src_dsn = _run_side(source)
+    src_dsn, dst_dsn = source["dsn"], destination["dsn"]
+    src_value, src_err = scalar(src_dsn, source["query"])
     if src_err:
         return UNVERIFIED, f"source: {src_err}", {"source_dsn": src_dsn}
 
-    dst_value, dst_err, dst_dsn = _run_side(destination)
+    dst_value, dst_err = scalar(dst_dsn, destination["query"])
     if dst_err:
         return UNVERIFIED, f"destination: {dst_err}", {
             "source_dsn": src_dsn, "source_value": src_value, "destination_dsn": dst_dsn,
