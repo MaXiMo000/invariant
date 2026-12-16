@@ -19,6 +19,8 @@ from ..model import FAIL, PASS, UNVERIFIED
 
 _PG_SCHEMES = ("postgres://", "postgresql://")
 
+ARGS = {"dsn": "required", "query": "required", "must_equal": "required"}
+
 
 def _redact_dsn(dsn: str) -> str:
     """Strip a password out of a DSN before it goes into evidence.

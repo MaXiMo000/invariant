@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: pip install -e .
-      - run: python tests/test_invariant.py
+      - run: python -m unittest discover -s tests -v
 
   dogfood:
     # invariant.yaml at the repo root has to actually pass on every commit --
@@ -104,13 +104,27 @@ jobs:
           config: examples/action/failing.yaml
           install-from: .
           upload-evidence: "false"
-      - name: The outputs say what happened, and the second run failed
+      - name: Write a config with no invariants in it
+        run: echo "invariants: []" > "$RUNNER_TEMP/empty.yaml"
+      - name: A config that would prove nothing
+        id: empty
+        continue-on-error: true
+        uses: ./
+        with:
+          config: ${{ runner.temp }}/empty.yaml
+          install-from: .
+          upload-evidence: "false"
+      - name: The outputs say what happened, and the last two runs failed
         run: |
           set -euo pipefail
           test "${{ steps.pass.outputs.ok }}" = "true"
+          test "${{ steps.pass.outputs.status }}" = "pass"
           test "${{ steps.pass.outputs.passed }}" = "2"
           test "${{ steps.fail.outputs.ok }}" = "false"
+          test "${{ steps.fail.outputs.status }}" = "fail"
           test "${{ steps.fail.outputs.failed }}" = "1"
           test "${{ steps.fail.outputs.unverified }}" = "1"
           test "${{ steps.fail.outcome }}" = "failure"
+          test "${{ steps.empty.outputs.status }}" = "error"
+          test "${{ steps.empty.outcome }}" = "failure"
           test -f invariant-proof/manifest.json

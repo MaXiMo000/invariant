@@ -25,6 +25,12 @@ inputs:
     description: Upload the proof bundle as a workflow artifact.
     required: false
     default: "true"
+  allow-unverified:
+    description: >-
+      "true" to pass the build when nothing failed even if some checks could
+      not be verified. Off by default: unverified fails the build.
+    required: false
+    default: "false"
   extras:
     description: Optional extras to install, e.g. "postgres" for postgres:// DSNs.
     required: false
@@ -42,8 +48,13 @@ inputs:
 
 outputs:
   ok:
-    description: '"true" only when every check passed. An unverified check is not a pass.'
+    description: >-
+      "true" when the run passed the gate: every check passed (or, with
+      allow-unverified, none failed). A config error is never ok.
     value: ${{ steps.run.outputs.ok }}
+  status:
+    description: "The run's status: pass, fail, unverified, or error (the config was refused)."
+    value: ${{ steps.run.outputs.status }}
   passed:
     description: Number of checks that passed.
     value: ${{ steps.run.outputs.passed }}
@@ -77,29 +88,29 @@ runs:
         CONFIG: ${{ inputs.config }}
         CHECKS: ${{ inputs.checks }}
         EVIDENCE: ${{ inputs.evidence }}
-      # `|| true`: a failing check is the expected outcome this action exists
-      # to report; the outputs and summary are published before the build is
+        ALLOW_UNVERIFIED: ${{ inputs.allow-unverified }}
+      # The exit code is the gate (0 pass, 1 fail, 2 unverified or config
+      # error); the outputs and summary are published before the build is
       # failed in the last step.
       run: |
         set -uo pipefail
         args=(run "$CONFIG" --json)
         [ -n "$EVIDENCE" ] && args+=(--evidence "$EVIDENCE")
+        [ "$ALLOW_UNVERIFIED" = "true" ] && args+=(--allow-unverified)
         IFS=',' read -ra names <<< "$CHECKS"
-        for n in "${names[@]}"; do n="$(echo "$n" | xargs)"; [ -n "$n" ] && args+=(--check "$n"); done
-        invariant "${args[@]}" > invariant-results.json || true
-        python3 - invariant-results.json >> "$GITHUB_OUTPUT" <<'PY'
+        for n in ${names[@]+"${names[@]}"}; do n="$(echo "$n" | xargs)"; [ -n "$n" ] && args+=(--check "$n"); done
+        invariant "${args[@]}" > invariant-results.json
+        code=$?
+        python3 - invariant-results.json "$code" >> "$GITHUB_OUTPUT" <<'PY'
         import json, sys
         try:
-            results = json.load(open(sys.argv[1]))
+            doc = json.load(open(sys.argv[1]))
         except (OSError, ValueError):
-            results = None
-        if not isinstance(results, list):
-            print("ok=false\npassed=0\nfailed=0\nunverified=0")
-            sys.exit()
-        count = lambda s: sum(1 for r in results if r["status"] == s)
-        ok = bool(results) and count("pass") == len(results)
-        print(f"ok={str(ok).lower()}")
-        print(f"passed={count('pass')}\nfailed={count('fail')}\nunverified={count('unverified')}")
+            doc = {}
+        counts = doc.get("counts", {})
+        print(f"ok={'true' if sys.argv[2] == '0' else 'false'}")
+        print(f"status={doc.get('status', 'error')}")
+        print(f"passed={counts.get('pass', 0)}\nfailed={counts.get('fail', 0)}\nunverified={counts.get('unverified', 0)}")
         PY
 
     - name: Job summary
@@ -110,13 +121,17 @@ runs:
         import json, sys
         print("### invariant\n")
         try:
-            results = json.load(open(sys.argv[1]))
+            doc = json.load(open(sys.argv[1]))
         except (OSError, ValueError):
             print("invariant did not produce results -- see the step log.")
             sys.exit()
+        if doc["errors"]:
+            print("The config was refused, so nothing ran:\n")
+            print("\n".join(f"- {e}" for e in doc["errors"]))
+            sys.exit()
         icon = {"pass": "✅", "fail": "❌", "unverified": "⚠️"}
         print("| | check | detail |\n|---|---|---|")
-        for r in results:
+        for r in doc["results"]:
             detail = str(r["detail"]).replace("|", "\\|").replace("\n", " ")
             print(f"| {icon.get(r['status'], '?')} {r['status']} | `{r['name']}` | {detail} |")
         PY
@@ -131,10 +146,10 @@ runs:
 
     - name: Fail the build unless every check passed
       shell: bash
-      # Unverified fails too: a check nobody could run is not one you get to
-      # call satisfied.
+      # Unverified fails too unless allow-unverified: a check nobody could run
+      # is not one you get to call satisfied.
       run: |
         if [ "${{ steps.run.outputs.ok }}" != "true" ]; then
-          echo "::error::invariant: ${{ steps.run.outputs.failed }} failed, ${{ steps.run.outputs.unverified }} unverified"
+          echo "::error::invariant: ${{ steps.run.outputs.status }}: ${{ steps.run.outputs.failed }} failed, ${{ steps.run.outputs.unverified }} unverified"
           exit 1
         fi

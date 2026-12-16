@@ -39,6 +39,15 @@ _SEGMENT = re.compile(r"([^.\[\]]+)|\[(\d+)\]")
 # zip bomb is a clear unverified, not a full disk.
 MAX_UNZIPPED_BYTES = 2 * 1024**3
 
+ARGS = {"export": "required", "categories": [{
+    "name": "required", "json_path": "optional", "min_count": "optional",
+    "file_glob": "optional", "csv_column": "optional"}]}
+
+
+def validate(args: dict) -> list[str]:
+    return [f"categories[{i}]: needs json_path or file_glob"
+            for i, cat in enumerate(args["categories"]) if not ("json_path" in cat or "file_glob" in cat)]
+
 
 class _PathError(Exception):
     pass

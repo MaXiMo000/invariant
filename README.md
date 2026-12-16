@@ -165,9 +165,63 @@ check type that touches a credential should do the same before returning
 its evidence dict, not after.
 
 `--check NAME` (repeatable) runs only the named invariants — everything
-else in the config is skipped, not reported as unverified. `--json` prints
-the result array instead of the human report, for scripting against
-invariant's own output directly.
+else in the config is skipped, not reported as unverified. A name that isn't
+in the config is an error, not an empty run.
+
+## A config that proves nothing is refused
+
+Before any check runs, the whole config is validated and every problem is
+reported at once, with exit code 2:
+
+```
+$ invariant run invariant.yaml
+invariant: invariant.yaml is not a valid config:
+  - invariant 'no_negative_payments': args: unknown key 'must_equl' (did you mean 'must_equal'?)
+  - invariants[1]: unknown key 'chek' (did you mean 'check'?)
+```
+
+An empty file, `invariants: []`, an unknown check type, a misspelled or
+missing key (top level, per invariant, or inside a check's arguments), a
+duplicate name and a name that isn't a plain file name are all errors. A
+typo can't quietly turn a check into a no-op that passes.
+
+## Exit codes
+
+| code | meaning |
+|---|---|
+| `0` | every check passed |
+| `1` | at least one check failed (a fail wins over unverified) |
+| `2` | at least one check could not be verified and none failed, **or** the run could not happen (invalid config, unreadable file, internal error) |
+
+`--allow-unverified` lets a run whose only problem is `unverified` exit 0.
+It never excuses a fail or an invalid config, and the report still says
+`unverified`.
+
+## JSON output
+
+`--json` prints one document to stdout (nothing else goes there):
+
+```json
+{
+  "schema_version": 1,
+  "invariant_version": "0.3.0",
+  "status": "fail",
+  "counts": {"pass": 1, "fail": 1, "unverified": 0},
+  "errors": [],
+  "results": [
+    {"name": "no_negative_payments", "check": "sql", "status": "pass",
+     "detail": "'SELECT COUNT(*) ...' = 0", "seconds": 0.002, "evidence": {"...": "..."}}
+  ]
+}
+```
+
+- `status` is `pass`, `fail`, `unverified`, or `error` (the config was
+  refused: `errors` lists why and `results` is empty). It is the same with
+  or without `--allow-unverified`; only the exit code changes.
+- Each result's `status` is `pass`, `fail` or `unverified`; `evidence` is
+  the check type's own record (see each check type above).
+- The shape is a contract: fields may be added, but none is renamed or
+  removed without a new `schema_version`.
 
 ## In GitHub Actions
 
@@ -194,24 +248,27 @@ jobs:
 Every check's result lands in the job summary as a table, the proof bundle
 is uploaded as the `invariant-proof` artifact (`upload-evidence: "false"`
 to skip), and the build fails unless every check passed -- `unverified`
-fails it too. Outputs `ok`, `passed`, `failed` and `unverified` are there
-for later steps. Run it on a `schedule:` and the invariants are checked
+fails it too, unless `allow-unverified: "true"`. A refused config fails it
+and lists the problems in the summary. Outputs `ok`, `status`, `passed`,
+`failed` and `unverified` are there for later steps. Run it on a `schedule:` and the invariants are checked
 against production every night, not just when someone remembers.
 
 The action runs in this repo's own CI against its own checkout -- a
-passing config and one with a failure and an unverifiable check -- and the
-outputs are asserted, so a broken action fails its own build first.
+passing config, one with a failure and an unverifiable check, and one with
+no invariants at all -- and the outputs are asserted, so a broken action fails its own build first.
 
 ## Add a check type
 
-A check is a function `args: dict -> (status, detail, evidence)` where
-`status` is `"pass"`, `"fail"`, or `"unverified"`. Add the module under
+A check is a module with `run(args: dict) -> (status, detail, evidence)`,
+where `status` is `"pass"`, `"fail"`, or `"unverified"`, and `ARGS`, the
+arguments it accepts (`{"dsn": "required", "timeout": "optional"}`), which
+the config is validated against. Add the module under
 `invariant/checks/`, register it in `invariant/checks/__init__.py`. That's
 the whole extension point — the runner, evidence writer, and CLI don't change.
 
 ## What's deliberately not built
 
-No plugin SDK, no YAML schema validator, no dashboard, no signing of the
+No plugin SDK, no dashboard, no signing of the
 evidence bundle (a sha256 catches an edited file; a real signature is a
 separate, later problem). No `reconcile` check type yet — added the same
 way as the eight above, when there's a real invariant to run it against.

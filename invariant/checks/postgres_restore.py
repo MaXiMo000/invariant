@@ -27,6 +27,8 @@ from ..model import FAIL, PASS, UNVERIFIED
 
 _DEFAULT_TIMEOUT = 900
 
+ARGS = {"dump": "required", "fail_on": "optional", "timeout": "optional"}
+
 
 def run(args: dict) -> tuple[str, str, dict]:
     dump = args["dump"]

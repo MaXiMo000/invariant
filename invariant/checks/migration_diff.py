@@ -23,6 +23,9 @@ from __future__ import annotations
 from ..model import FAIL, PASS, UNVERIFIED
 from .sql import _PG_SCHEMES, _query_postgres, _query_sqlite, _redact_dsn
 
+ARGS = {"source": {"dsn": "required", "query": "required"},
+        "destination": {"dsn": "required", "query": "required"}, "tolerance": "optional"}
+
 
 def _run_side(spec: dict) -> tuple[object, str | None, str]:
     dsn = spec["dsn"]

@@ -18,6 +18,8 @@ import stat
 
 from ..model import FAIL, PASS, UNVERIFIED
 
+ARGS = {"path": "required", "must_exist": "optional", "type": "optional", "mode": "optional"}
+
 
 def _parse_mode(mode) -> int:
     if isinstance(mode, int):

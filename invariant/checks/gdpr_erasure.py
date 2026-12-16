@@ -29,6 +29,9 @@ from .sql import _PG_SCHEMES, _redact_dsn
 
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
+ARGS = {"dsn": "required", "subject_id": "required",
+        "stores": [{"table": "required", "column": "required"}]}
+
 
 def run(args: dict) -> tuple[str, str, dict]:
     dsn = args["dsn"]

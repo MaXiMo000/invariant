@@ -1,19 +1,26 @@
-"""Load invariant.yaml, run every invariant, print a report, write a proof
-bundle if asked, return the process exit code.
+"""Run validated invariants, print the report or the --json document, write
+a proof bundle if asked, return the process exit code.
+
+Exit codes: 0 every check passed, 1 any check failed, 2 any check could not
+be verified (and none failed) or the run itself could not happen.
 """
 from __future__ import annotations
 
+import json
 import os
 import pathlib
 import re
+import sys
 import time
 
-import yaml
-
+from . import __version__
 from .checks import REGISTRY
+from .config import ConfigError, load_config, validate
 from .evidence import write as write_evidence
-from .model import CheckResult, FAIL, PASS, UNVERIFIED
+from .model import CheckResult, FAIL, PASS, UNVERIFIED, overall
 
+SCHEMA_VERSION = 1
+EXIT = {PASS: 0, FAIL: 1, UNVERIFIED: 2}
 _MARK = {PASS: "PASS", FAIL: "FAIL", UNVERIFIED: "????"}
 
 _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
@@ -45,83 +52,82 @@ def _expand_env_refs(value):
     return value
 
 
-def load_config(path: str) -> list[dict]:
-    data = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8")) or {}
-    return data.get("invariants", [])
-
-
-def run_all(invariants: list[dict], only: list[str] | None = None) -> list[CheckResult]:
-    """only, if given, restricts the run to invariants with a matching name
-    -- everything else in the config is skipped entirely (not reported as
-    unverified; it simply wasn't asked for this run)."""
+def run_all(invariants: list[dict]) -> list[CheckResult]:
+    """Runs every invariant in order. Raises ConfigError, before running
+    anything, if the list would not be accepted from a config file."""
+    errors = validate({"invariants": invariants})
+    if errors:
+        raise ConfigError(errors)
     results = []
     for inv in invariants:
-        name = inv["name"]
-        if only is not None and name not in only:
-            continue
-        check_type = inv["check"]
-        fn = REGISTRY.get(check_type)
-        if fn is None:
-            known = ", ".join(sorted(REGISTRY))
-            results.append(CheckResult(
-                name, UNVERIFIED, f"unknown check type {check_type!r} (known: {known})"))
-            continue
-
+        name, check_type = inv["name"], inv["check"]
         started = time.monotonic()
         try:
-            args = _expand_env_refs(inv.get("args", {}))
+            args = _expand_env_refs(inv.get("args") or {})
+            status, detail, evidence = REGISTRY[check_type].run(args)
         except EnvRefError as exc:
-            results.append(CheckResult(name, UNVERIFIED, str(exc), time.monotonic() - started))
-            continue
-
-        try:
-            status, detail, evidence = fn(args)
-        except KeyError as exc:
-            # The single most common config mistake -- a required arg
-            # missing or misspelled -- used to read as `check raised
-            # KeyError('dsn')`, identical in shape to a check that's
-            # genuinely flaky. Naming it explicitly as a config problem is
-            # a clearer starting point for debugging, not a new validation
-            # layer: nothing is checked before dispatch that wasn't
-            # already going to fail the exact same way.
-            status, detail, evidence = (
-                UNVERIFIED,
-                f"missing required arg {exc} for check type {check_type!r}",
-                {},
-            )
+            status, detail, evidence = UNVERIFIED, str(exc), {}
         except Exception as exc:  # noqa: BLE001 - a broken check is unverified, not a crash
             status, detail, evidence = UNVERIFIED, f"check raised {exc!r}", {}
-        results.append(CheckResult(name, status, detail, time.monotonic() - started, evidence))
+        results.append(CheckResult(name, check_type, status, detail,
+                                   time.monotonic() - started, evidence))
     return results
+
+
+def counts(results: list[CheckResult]) -> dict:
+    return {s: sum(r.status == s for r in results) for s in (PASS, FAIL, UNVERIFIED)}
+
+
+def report(results: list[CheckResult], errors: list[str] = ()) -> dict:
+    """The --json document. Its shape is a public contract (README, "JSON
+    output"): add fields freely, but rename or remove one only with a new
+    schema_version."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "invariant_version": __version__,
+        "status": "error" if errors else overall(r.status for r in results),
+        "counts": counts(results),
+        "errors": list(errors),
+        "results": [r.as_dict() for r in results],
+    }
 
 
 def render(results: list[CheckResult]) -> str:
     lines = [f"  [{_MARK[r.status]:<4}] {r.name:<30} {r.seconds:6.2f}s  {r.detail}"
              for r in results]
-    passed = sum(r.status == PASS for r in results)
-    failed = sum(r.status == FAIL for r in results)
-    unverified = sum(r.status == UNVERIFIED for r in results)
-    lines += ["", f"  {passed} passed, {failed} failed, {unverified} unverified"]
+    c = counts(results)
+    lines += ["", f"  {c[PASS]} passed, {c[FAIL]} failed, {c[UNVERIFIED]} unverified"]
     return "\n".join(lines)
 
 
-def exit_code(results: list[CheckResult]) -> int:
-    # Unverified fails the build, same as firedrill and carabiner: an
-    # invariant nobody could check is not one you get to call satisfied.
-    return 0 if all(r.status == PASS for r in results) else 1
+def exit_code(results: list[CheckResult], allow_unverified: bool = False) -> int:
+    # Unverified fails the build unless the caller opts out: an invariant
+    # nobody could check is not one you get to call satisfied.
+    status = overall(r.status for r in results)
+    if status == UNVERIFIED and allow_unverified:
+        return 0
+    return EXIT[status]
 
 
-def run(config_path: str, evidence_dir: str | None,
-        only: list[str] | None = None, as_json: bool = False) -> int:
-    invariants = load_config(config_path)
-    results = run_all(invariants, only=only)
+def run(config_path: str, evidence_dir: str | None, only: list[str] | None = None,
+        as_json: bool = False, allow_unverified: bool = False) -> int:
+    try:
+        invariants = load_config(config_path, only=only)
+    except ConfigError as exc:
+        if as_json:
+            print(json.dumps(report([], exc.errors), indent=2))
+        else:
+            print(f"invariant: {config_path} is not a valid config:", file=sys.stderr)
+            for error in exc.errors:
+                print(f"  - {error}", file=sys.stderr)
+        return 2
+    results = run_all(invariants)
     if as_json:
-        import json
-        print(json.dumps([r.as_dict() for r in results], indent=2, default=str))
+        print(json.dumps(report(results), indent=2, default=str))
     else:
         print(render(results))
     if evidence_dir:
         write_evidence(results, pathlib.Path(evidence_dir))
         if not as_json:
             print(f"\n  evidence written to {evidence_dir}/")
-    return exit_code(results)
+    return exit_code(results, allow_unverified)

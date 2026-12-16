@@ -18,6 +18,8 @@ import json
 
 from ..model import FAIL, PASS, UNVERIFIED
 
+ARGS = {"path": "required", "expect_status": "optional"}
+
 
 def run(args: dict) -> tuple[str, str, dict]:
     path = args["path"]

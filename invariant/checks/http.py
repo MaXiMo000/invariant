@@ -19,6 +19,9 @@ from ..model import FAIL, PASS, UNVERIFIED
 
 _USER_AGENT = "invariant-verify/http-check (+https://github.com/MaXiMo000/invariant)"
 
+ARGS = {"url": "required", "expect_status": "optional", "expect_contains": "optional",
+        "timeout": "optional"}
+
 
 def run(args: dict) -> tuple[str, str, dict]:
     url = args["url"]
