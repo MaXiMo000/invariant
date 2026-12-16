@@ -157,7 +157,7 @@ class TestRunner(unittest.TestCase):
         out_dir = pathlib.Path(self.tmp.name) / "proof"
         from invariant.evidence import write
         write(results, out_dir)
-        written = (out_dir / "pg_check.json").read_text()
+        written = (out_dir / "evidence" / "pg_check.json").read_text()
         self.assertNotIn("s3cr3t-password", written)
 
     def test_sqlite_dsn_a_file_path_is_left_alone(self):
@@ -203,7 +203,7 @@ class TestRunner(unittest.TestCase):
         manifest = json.loads((out_dir / "manifest.json").read_text())
         self.assertEqual(len(manifest["checks"]), 1)
         self.assertEqual(manifest["checks"][0]["status"], PASS)
-        self.assertTrue((out_dir / "no_negative_payments.json").exists())
+        self.assertTrue((out_dir / "evidence" / "no_negative_payments.json").exists())
 
 class TestSecurityScan(unittest.TestCase):
     """No real carabiner here -- what matters is the command it would run.

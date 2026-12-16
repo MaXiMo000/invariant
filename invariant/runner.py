@@ -6,6 +6,7 @@ be verified (and none failed) or the run itself could not happen.
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import pathlib
@@ -17,6 +18,7 @@ from . import __version__
 from .checks import REGISTRY
 from .config import ConfigError, load_config, validate
 from .evidence import write as write_evidence
+from .signing import SigningError
 from .model import CheckResult, FAIL, PASS, UNVERIFIED, overall
 
 SCHEMA_VERSION = 1
@@ -109,8 +111,12 @@ def exit_code(results: list[CheckResult], allow_unverified: bool = False) -> int
     return EXIT[status]
 
 
+def _now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
 def run(config_path: str, evidence_dir: str | None, only: list[str] | None = None,
-        as_json: bool = False, allow_unverified: bool = False) -> int:
+        as_json: bool = False, allow_unverified: bool = False, sign_key: str | None = None) -> int:
     try:
         invariants = load_config(config_path, only=only)
     except ConfigError as exc:
@@ -121,13 +127,22 @@ def run(config_path: str, evidence_dir: str | None, only: list[str] | None = Non
             for error in exc.errors:
                 print(f"  - {error}", file=sys.stderr)
         return 2
+    started_at = _now()
     results = run_all(invariants)
+    finished_at = _now()
     if as_json:
         print(json.dumps(report(results), indent=2, default=str))
     else:
         print(render(results))
+    code = exit_code(results, allow_unverified)
     if evidence_dir:
-        write_evidence(results, pathlib.Path(evidence_dir))
+        try:
+            write_evidence(results, pathlib.Path(evidence_dir), config_path=config_path,
+                           started_at=started_at, finished_at=finished_at, only=only,
+                           sign_key=sign_key)
+        except SigningError as exc:
+            print(f"invariant: the proof bundle was written but not signed: {exc}", file=sys.stderr)
+            return code or 2
         if not as_json:
-            print(f"\n  evidence written to {evidence_dir}/")
-    return exit_code(results, allow_unverified)
+            print(f"\n  evidence written to {evidence_dir}/" + (" and signed" if sign_key else ""))
+    return code

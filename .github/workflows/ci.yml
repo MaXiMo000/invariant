@@ -127,4 +127,4 @@ jobs:
           test "${{ steps.fail.outcome }}" = "failure"
           test "${{ steps.empty.outputs.status }}" = "error"
           test "${{ steps.empty.outcome }}" = "failure"
-          test -f invariant-proof/manifest.json
+          invariant verify invariant-proof --config examples/action/failing.yaml

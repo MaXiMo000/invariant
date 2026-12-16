@@ -31,6 +31,7 @@ from ..model import FAIL, PASS, UNVERIFIED
 
 _DEFAULT_TIMEOUT = 300
 
+TOOL = "carabiner"
 ARGS = {"repo": "optional", "all": "optional", "info": "optional", "fail_on": "optional",
         "timeout": "optional"}
 

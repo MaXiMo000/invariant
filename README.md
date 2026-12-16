@@ -154,19 +154,54 @@ python examples/make_demo_db.py         # or --break negative_payment / orphan_o
 invariant run examples/invariant.yaml --evidence proof/
 ```
 
-`--evidence DIR` writes `manifest.json` (name, status, timing, sha256 per
-check) plus one `<name>.json` per check holding its raw evidence — the exact
-command run, stdout/stderr, exit code, and the wrapped tool's own report
-where there is one. Enough for someone else to see what actually happened
-without taking the exit code's word for it. Each check type is responsible
-for keeping its own evidence honest but not sensitive — `sql`'s dsn
-redaction (above) is the one place this has actually mattered so far; a new
-check type that touches a credential should do the same before returning
-its evidence dict, not after.
+`--evidence DIR` writes a proof bundle (see below): every check's full
+result — the exact command run, stdout/stderr, exit code, and the wrapped
+tool's own report where there is one — and a manifest that fixes all of it.
+Enough for someone else to see what actually happened without taking the
+exit code's word for it.
 
 `--check NAME` (repeatable) runs only the named invariants — everything
 else in the config is skipped, not reported as unverified. A name that isn't
 in the config is an error, not an empty run.
+
+## The proof bundle
+
+```
+proof/
+  manifest.json            run status, start/finish time (UTC), invariant and Python
+                           versions, each external checker's --version, the config's
+                           SHA-256, and per check: name, type, status, file, SHA-256
+  manifest.json.sig        only with --sign-key
+  evidence/<name>.json     one check's full result: status, detail, evidence
+```
+
+`invariant verify proof/` re-checks it: every listed file exists and
+matches its hash, no unlisted file sits in `evidence/`, each file says
+what the manifest says it does, and the run status follows from the check
+statuses. `--config invariant.yaml` also requires that the bundle came from
+that exact config. Exit 0 intact, 1 something doesn't match, 2 couldn't
+check.
+
+**What the hashes prove, and what they don't.** They prove the bundle is
+internally consistent: nothing was edited, added or deleted *without also
+rewriting the manifest*. They don't prove who produced it — anyone who can
+edit the bundle can recompute every hash (the test suite does exactly that).
+To close that gap, sign it:
+
+```bash
+invariant run invariant.yaml --evidence proof/ --sign-key ~/.ssh/ci_invariant
+echo "ci@example.com $(cat ~/.ssh/ci_invariant.pub)" > allowed_signers
+invariant verify proof/ --allowed-signers allowed_signers
+```
+
+Signing uses `ssh-keygen -Y sign` (OpenSSH 8.2+, no extra dependency) in
+the `invariant-proof` namespace, with a key you supply: a private key file,
+or a public key whose private half is in `ssh-agent`. A valid signature
+proves the manifest — and through its hashes every result — is exactly what
+the key holder's run wrote. It still doesn't prove the checks were honest
+(a compromised runner can sign a lie), that the timestamps are true (they
+are the runner's clock), or that the system is still in that state now.
+Keep the signing key where only the job that runs invariant can use it.
 
 ## A config that proves nothing is refused
 
@@ -268,9 +303,8 @@ the whole extension point — the runner, evidence writer, and CLI don't change.
 
 ## What's deliberately not built
 
-No plugin SDK, no dashboard, no signing of the
-evidence bundle (a sha256 catches an edited file; a real signature is a
-separate, later problem). No `reconcile` check type yet — added the same
+No plugin SDK, no dashboard, no trusted timestamping of the proof bundle
+(its times are the runner's clock). No `reconcile` check type yet — added the same
 way as the eight above, when there's a real invariant to run it against.
 
 MIT licensed.

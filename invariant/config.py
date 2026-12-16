@@ -21,7 +21,7 @@ import yaml
 from .checks import REGISTRY
 
 # Names become evidence file names, so they must be plain and portable.
-_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
 _ENTRY = {"name": "required", "check": "required", "args": "optional"}
 
 
@@ -71,7 +71,7 @@ def validate(data) -> list[str]:
             continue
         name, check = inv["name"], inv["check"]
         where = f"invariant {name!r}" if isinstance(name, str) else f"invariants[{i}]"
-        if not isinstance(name, str) or not _NAME.match(name):
+        if not isinstance(name, str) or not NAME.match(name):
             errors.append(f"{where}: name must be 1-100 letters, digits, '_', '-' or '.', "
                           "starting with a letter or digit")
         elif name.lower() in seen:
