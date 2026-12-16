@@ -52,6 +52,19 @@ invariants:
   #     dump: examples/demo.dump
   #     fail_on: high
 
+  # Needs `pip install drift-evidence` and a capture of the network:
+  # - name: devices_contact_only_what_they_declare
+  #   check: network_allowlist
+  #   args:
+  #     capture: capture.pcap
+  #     claims: claims.yaml
+
+  # Needs `pip install escrow-evidence` (and GITHUB_TOKEN for private repos):
+  # - name: scheduled_workflows_still_run
+  #   check: scheduled_jobs
+  #   args:
+  #     command: [gha, --org, my-org]
+
   # Needs `pip install carabiner-sec`. Uncomment to scan this repo itself:
   # - name: repo_security_controls_fire
   #   check: security_scan

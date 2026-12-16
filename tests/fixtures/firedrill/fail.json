@@ -1,0 +1,95 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "",
+  "report": {
+    "dump": "app.sql",
+    "tier": "full",
+    "verified": true,
+    "ok": false,
+    "worst_severity": "high",
+    "total_seconds": 4.4,
+    "rto_budget_seconds": null,
+    "archive": {
+      "archive_version": "plain",
+      "format": "plain",
+      "restored_into_major": 16,
+      "server_major": "16",
+      "server_version": "16.4",
+      "size_bytes": 270,
+      "source_dbname": null,
+      "target_major_requested": "16"
+    },
+    "stages": [
+      {
+        "name": "fetch",
+        "status": "ok",
+        "seconds": 0.0,
+        "detail": "270 bytes from local"
+      },
+      {
+        "name": "inspect",
+        "status": "ok",
+        "seconds": 0.0,
+        "detail": "16.4 (plain)"
+      },
+      {
+        "name": "target",
+        "status": "ok",
+        "seconds": 3.1,
+        "detail": "postgres:16"
+      },
+      {
+        "name": "restore",
+        "status": "ok",
+        "seconds": 1.2,
+        "detail": "1 table"
+      },
+      {
+        "name": "smoke",
+        "status": "failed",
+        "seconds": 0.1,
+        "detail": ""
+      },
+      {
+        "name": "structure",
+        "status": "not run",
+        "seconds": 0.1,
+        "detail": ""
+      },
+      {
+        "name": "volume",
+        "status": "not configured",
+        "seconds": 0.0,
+        "detail": ""
+      },
+      {
+        "name": "semantics",
+        "status": "not configured",
+        "seconds": 0.0,
+        "detail": ""
+      },
+      {
+        "name": "integrity",
+        "status": "not run",
+        "seconds": 0.2,
+        "detail": ""
+      }
+    ],
+    "row_counts": {
+      "customers": 0
+    },
+    "trend": "",
+    "findings": [
+      {
+        "stage": "smoke",
+        "rule": "SMOKE_EMPTY",
+        "severity": "high",
+        "message": "the restore finished but every table is empty",
+        "fix": "check that the backup job dumps data, not only the schema",
+        "evidence": ""
+      }
+    ],
+    "suppressed": []
+  }
+}

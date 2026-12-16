@@ -1,74 +1,70 @@
 """postgres_restore check: shells out to firedrill.
 
 Does not reimplement any of firedrill's restore-and-verify logic -- runs
-`firedrill run <dump> --json <tmpfile>` and reads its report as evidence.
-firedrill's own report distinguishes "verified and broken" from "could not
-verify" (its exit code alone does not); this adapter surfaces that
-distinction rather than collapsing it to pass/fail.
+`firedrill run <dump> --json <tmpfile> --quiet` and reads its report as
+evidence. firedrill exits 1 both when a restore was verified and broken and
+when it could not be verified at all; its report's `verified` field is what
+tells them apart, so the report, not the exit code, decides:
+
+    verified false                    -> unverified (Docker down, a timeout...)
+    verified true, ok true,  exit 0   -> pass
+    verified true, ok false, exit 1   -> fail
+    no readable report, or an exit code that contradicts it -> unverified
 
 Args:
     dump: path to a pg_dump archive
     fail_on: severity threshold passed through to firedrill (optional)
-    timeout: seconds to wait for firedrill before giving up (default 900,
-        generous because a real restore is the point) -- without this, a
-        stuck Docker pull or a restore that never returns blocks the whole
-        invariant run forever instead of reporting unverified, which is
-        exactly the silent-hang this tool exists to refuse
+    timeout: seconds to wait for firedrill (default 900, generous because a
+        real restore is the point); a restore that never returns is
+        unverified, not a hung run
 """
 from __future__ import annotations
 
-import json
 import os
-import shutil
-import subprocess
+import pathlib
 import tempfile
 
 from ..model import FAIL, PASS, UNVERIFIED
-
-_DEFAULT_TIMEOUT = 900
+from . import _tool
 
 TOOL = "firedrill"
 ARGS = {"dump": "required", "fail_on": "optional", "timeout": "optional"}
 
 
 def run(args: dict) -> tuple[str, str, dict]:
-    dump = args["dump"]
-
-    if shutil.which("firedrill") is None:
-        return UNVERIFIED, "firedrill is not installed (pip install firedrill)", {}
-
     fd, report_path = tempfile.mkstemp(suffix=".json")
     os.close(fd)
-    cmd = ["firedrill", "run", dump, "--json", report_path, "--quiet"]
+    cmd = ["firedrill", "run", args["dump"], "--json", report_path, "--quiet"]
     if "fail_on" in args:
         cmd += ["--fail-on", args["fail_on"]]
-
-    timeout = args.get("timeout", _DEFAULT_TIMEOUT)
     try:
+        proc, why = _tool.run(cmd, "firedrill", args.get("timeout", 900))
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
-        except subprocess.TimeoutExpired:
-            return UNVERIFIED, f"firedrill did not finish within {timeout}s", {"command": cmd}
-        try:
-            report = json.loads(open(report_path, encoding="utf-8").read())
-        except (FileNotFoundError, json.JSONDecodeError):
-            report = {}
+            report = _tool.read_json(pathlib.Path(report_path).read_text(encoding="utf-8"))
+        except OSError:
+            report = None
     finally:
-        if os.path.exists(report_path):
-            os.remove(report_path)
+        pathlib.Path(report_path).unlink(missing_ok=True)
+    if proc is None:
+        return UNVERIFIED, why, {"command": cmd}
+    status, detail = verdict(report, proc.returncode)
+    return (status, detail or _tool.unreadable("firedrill", proc),
+            _tool.evidence(cmd, proc, report, report_from_stdout=False))
 
-    evidence = {
-        "command": cmd,
-        "exit_code": proc.returncode,
-        "stdout": proc.stdout,
-        "stderr": proc.stderr,
-        "report": report,
-    }
 
-    if proc.returncode == 2:
-        return UNVERIFIED, "firedrill could not start (config or docker error)", evidence
-    if not report.get("verified", proc.returncode == 0):
-        return UNVERIFIED, "firedrill could not verify the restore", evidence
-    if proc.returncode == 0:
-        return PASS, "firedrill restored the archive and it checked out", evidence
-    return FAIL, "firedrill restored the archive and found problems", evidence
+def verdict(report, exit_code: int) -> tuple[str, str | None]:
+    """(status, detail) from firedrill's own report; detail None when there
+    is no report to read."""
+    if not (isinstance(report, dict) and isinstance(report.get("verified"), bool)
+            and isinstance(report.get("ok"), bool)):
+        return UNVERIFIED, None
+    rules = ", ".join(f"{f.get('rule')} ({f.get('severity')})" for f in report.get("findings") or [])
+    if not report["verified"]:
+        return UNVERIFIED, "firedrill could not verify the restore" + (f": {rules}" if rules else "")
+    if exit_code != (0 if report["ok"] else 1):
+        return UNVERIFIED, f"firedrill exited {exit_code}, which contradicts its report (ok={report['ok']})"
+    if report["ok"]:
+        tier = report.get("tier", "full")
+        return PASS, "firedrill restored the archive and it checked out" + (
+            "" if tier == "full" else f" ({tier} tier)")
+    return FAIL, f"firedrill restored the archive and found problems: {rules}"

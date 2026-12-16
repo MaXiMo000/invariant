@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "stdout": "[\n  {\n    \"name\": \"nightly-backup\",\n    \"last_seen\": 1797446386.1881092,\n    \"overdue_by_seconds\": null,\n    \"status\": \"failed\",\n    \"detail\": \"'nightly-backup' last run failed (exit 3), 0s ago\"\n  },\n  {\n    \"name\": \"hourly-sync\",\n    \"last_seen\": 1797435596.992834,\n    \"overdue_by_seconds\": 7200.144379854202,\n    \"status\": \"overdue\",\n    \"detail\": \"'hourly-sync' last pinged 3h ago, past its 1h interval\"\n  },\n  {\n    \"name\": \"weekly-report\",\n    \"last_seen\": null,\n    \"overdue_by_seconds\": null,\n    \"status\": \"never_seen\",\n    \"detail\": \"'weekly-report' has never pinged in -- it may have never run, or is pinging under a different name\"\n  }\n]\n",
+  "stderr": ""
+}

@@ -168,6 +168,13 @@ def _fake_tools(cmd, **kwargs):
     if cmd[0] == "carabiner":
         report = {"new": [{"rule": "X1", "severity": "high", "path": echo}], "accepted": 0}
         return subprocess.CompletedProcess(cmd, 1, json.dumps(report), echo)
+    if cmd[0] == "drift":
+        report = {"schema_version": 1, "status": "fail",
+                  "results": [{"device_id": echo, "status": "fail", "detail": echo}]}
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(report), echo)
+    if cmd[0] == "escrow":
+        report = [{"name": echo, "status": "failed", "detail": echo}]
+        return subprocess.CompletedProcess(cmd, 1, json.dumps(report), echo)
     raise AssertionError(f"no fake for {cmd[0]}")
 
 
@@ -220,6 +227,10 @@ class TestNoSecretReachesAnyOutput(unittest.TestCase):
              "args": {"export": f"{here}/{env}.json", "categories": [{"name": "x", "json_path": "x"}]}},
             {"name": "restore", "check": "postgres_restore", "args": {"dump": f"{here}/{env}.dump"}},
             {"name": "scan", "check": "security_scan", "args": {"repo": f"{here}/{env}"}},
+            {"name": "traffic", "check": "network_allowlist",
+             "args": {"capture": f"{here}/{env}.pcap", "claims": f"{here}/claims.yaml"}},
+            {"name": "schedules", "check": "scheduled_jobs",
+             "args": {"command": ["check", f"{here}/escrow.yaml", "--state", f"{here}/{env}.json"]}},
         ]
 
     def test_every_check_type_is_covered(self):

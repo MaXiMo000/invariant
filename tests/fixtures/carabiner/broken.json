@@ -1,0 +1,5 @@
+{
+  "exit_code": 0,
+  "stdout": "{\n  \"new\": [\n    {\n      \"schema_version\": 1,\n      \"fingerprint\": \"b8f10849eee04709\",\n      \"engine\": \"ci\",\n      \"rule\": \"CI000\",\n      \"severity\": \"low\",\n      \"path\": \".github/workflows/ci.yml\",\n      \"line\": null,\n      \"message\": \"workflow is not parseable YAML\",\n      \"fix\": \"fix the syntax; carabiner skipped this file\",\n      \"snippet\": \"expected ',' or ']', but got ':'\",\n      \"occurrence\": 0\n    }\n  ],\n  \"accepted\": 0\n}\n",
+  "stderr": ""
+}

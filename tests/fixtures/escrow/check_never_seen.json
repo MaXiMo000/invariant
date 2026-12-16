@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "stdout": "[\n  {\n    \"name\": \"nightly-backup\",\n    \"last_seen\": null,\n    \"overdue_by_seconds\": null,\n    \"status\": \"never_seen\",\n    \"detail\": \"'nightly-backup' has never pinged in -- it may have never run, or is pinging under a different name\"\n  },\n  {\n    \"name\": \"hourly-sync\",\n    \"last_seen\": null,\n    \"overdue_by_seconds\": null,\n    \"status\": \"never_seen\",\n    \"detail\": \"'hourly-sync' has never pinged in -- it may have never run, or is pinging under a different name\"\n  }\n]\n",
+  "stderr": ""
+}

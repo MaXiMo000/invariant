@@ -15,6 +15,7 @@ Args:
 from __future__ import annotations
 
 import json
+import pathlib
 
 from ..model import FAIL, PASS, UNVERIFIED
 
@@ -26,7 +27,7 @@ def run(args: dict) -> tuple[str, str, dict]:
     expect_status = args.get("expect_status", "pass")
 
     try:
-        record = json.loads(open(path, encoding="utf-8").read())
+        record = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return UNVERIFIED, f"could not read receipt at {path}: {exc}", {"path": path}
 
@@ -41,6 +42,9 @@ def run(args: dict) -> tuple[str, str, dict]:
 
     if actual_status is None:
         return UNVERIFIED, f"{path} doesn't look like a receipt (no status field)", evidence
+    if actual_status == UNVERIFIED and expect_status != UNVERIFIED:
+        # receipt's own "couldn't judge it" stays that, rather than reading as a fail.
+        return UNVERIFIED, f"the receipt itself is unverified: {inner.get('detail')}", evidence
     if actual_status != expect_status:
         return FAIL, f"receipt status is {actual_status!r}, expected {expect_status!r}: {inner.get('detail')}", evidence
     return PASS, f"receipt status is {actual_status!r}: {inner.get('detail')}", evidence

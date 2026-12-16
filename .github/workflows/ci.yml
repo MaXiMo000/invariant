@@ -60,19 +60,22 @@ jobs:
         env:
           INVARIANT_TEST_POSTGRES_DSN: postgresql://postgres:invariant@127.0.0.1:5432/postgres
 
-  postgres_restore:
-    # The one check type untested by `dogfood` or `package`: it needs a real
-    # dump and firedrill's own container restore, which is slow and
-    # Docker-only, so it gets its own job instead of slowing down `test`.
+  proof_tools:
+    # The check types that wrap firedrill, carabiner, drift and escrow, run
+    # against the real tools (Docker is on the runner, so firedrill restores
+    # for real). Everywhere else the same tests replay recorded runs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.13"
-      - run: pip install -e . firedrill
+      - run: pip install -e . firedrill carabiner-sec drift-evidence escrow-evidence
+      - name: Every tool is installed, so no live test can skip
+        run: for tool in firedrill carabiner drift escrow; do command -v "$tool"; done
+      - run: python -m unittest tests.test_proof_tools -v
       - run: python examples/make_demo_dump.py
-      - name: postgres_restore passes against a real dump
+      - name: postgres_restore passes against a real pg_dump archive
         run: |
           cat > /tmp/restore.yaml <<'EOF'
           invariants:
@@ -80,7 +83,8 @@ jobs:
               check: postgres_restore
               args: {dump: examples/demo.dump}
           EOF
-          invariant run /tmp/restore.yaml
+          invariant run /tmp/restore.yaml --evidence /tmp/proof
+          invariant verify /tmp/proof --config /tmp/restore.yaml
 
   package:
     # Build and install the distribution on every commit, not only at release --

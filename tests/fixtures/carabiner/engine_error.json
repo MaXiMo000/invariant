@@ -1,0 +1,5 @@
+{
+  "exit_code": 0,
+  "stdout": "{\n  \"new\": [\n    {\n      \"schema_version\": 1,\n      \"fingerprint\": \"10ad55f86e5c274b\",\n      \"engine\": \"secrets\",\n      \"rule\": \"ENGINE-ERROR\",\n      \"severity\": \"low\",\n      \"path\": \"gitleaks\",\n      \"line\": null,\n      \"message\": \"gitleaks did not run cleanly, so this check did NOT happen: gitleaks: fatal: cannot open config\",\n      \"fix\": \"run the command by hand to see the failure; do not read this scan as evidence that the repo is clean\",\n      \"snippet\": \"gitleaks: fatal: cannot open config\",\n      \"occurrence\": 0\n    }\n  ],\n  \"accepted\": 0\n}\n",
+  "stderr": ""
+}

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "stdout": "[\n  {\n    \"name\": \"Lock inactive closed issues (lock.yaml)\",\n    \"cron\": [\n      \"0 0 * * *\"\n    ],\n    \"state\": \"active\",\n    \"last_run\": \"2026-12-16T00:19:18Z\",\n    \"conclusion\": \"success\",\n    \"status\": \"ok\",\n    \"detail\": \"'Lock inactive closed issues (lock.yaml)' ran on schedule 18h ago, within its 1d schedule\",\n    \"repo\": \"pallets/click\"\n  },\n  {\n    \"name\": \"Nightly tests (nightly.yaml)\",\n    \"cron\": [\n      \"0 6 * * *\"\n    ],\n    \"state\": \"active\",\n    \"last_run\": \"2026-12-16T06:00:29Z\",\n    \"conclusion\": \"success\",\n    \"status\": \"ok\",\n    \"detail\": \"'Nightly tests (nightly.yaml)' ran on schedule 12h ago, within its 1d schedule\",\n    \"repo\": \"pallets/click\"\n  }\n]\n",
+  "stderr": "[??] example-nonexistent-owner-zq/nothing: could not read its workflows (HTTP Error 404: Not Found); set GITHUB_TOKEN for private repos or rate limits\n"
+}

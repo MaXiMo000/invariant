@@ -63,6 +63,17 @@ scanning; it wraps tools that already do those honestly:
   [carabiner](https://github.com/MaXiMo000/carabiner), which runs multiple
   scanners against a repo, ratchets existing findings, and reports only
   what's new.
+- **`network_allowlist`** shells out to
+  [drift](https://github.com/MaXiMo000/drift), which reads what every device
+  actually contacted (a packet capture or Zeek logs) and checks it against
+  each device's declared allow-list or its maker's MUD file.
+  `args: {capture: capture.pcap, claims: claims.yaml}`.
+- **`scheduled_jobs`** shells out to
+  [escrow](https://github.com/MaXiMo000/escrow), which finds scheduled jobs
+  that stopped running and told no one: GitHub Actions schedules (including
+  the ones GitHub disabled), Kubernetes CronJobs, and cron jobs that ping in.
+  `args: {command: [gha, --org, my-org]}`, or `[check, escrow.yaml, --state,
+  escrow-state.json]`, or `[k8s, -n, batch]`.
 - **`sql`** is the trivial case, built in: one query, one expected scalar.
   stdlib `sqlite3` needs nothing extra; a `postgres://` dsn uses `psycopg` if
   `pip install "invariant-verify[postgres]"` put it there, and reports
@@ -87,7 +98,8 @@ scanning; it wraps tools that already do those honestly:
   the concrete "receipt = evidence, invariant = policy" boundary: receipt
   produces the record of what a command touched, this check turns it into
   a pass/fail as part of a larger set of invariants, with no reimplementing
-  of receipt's own snapshot/diff logic.
+  of receipt's own snapshot/diff logic. A receipt that is itself
+  `unverified` stays unverified.
 - **`gdpr_erasure`** verifies a "right to be forgotten" request actually
   finished — given a subject id and a list of `{table, column}` stores
   their data could live in, asserts zero remaining rows in *all* of them
@@ -125,6 +137,27 @@ scanning; it wraps tools that already do those honestly:
         - {name: photos, file_glob: "Photos/*.jpg"}
         - {name: orders, file_glob: "Orders/*.csv", csv_column: order_id}
   ```
+
+## How each proof tool's verdict is read
+
+invariant never trusts a wrapped tool's exit code alone: it reads the tool's
+own machine-readable report, takes the tool's verdict, and treats an exit
+code that contradicts the report as `unverified`. A tool that is missing,
+hangs past its `timeout`, or prints nothing readable is `unverified` too.
+
+| check type | tool | pass | fail | unverified |
+|---|---|---|---|---|
+| `postgres_restore` | firedrill | `verified` and `ok`, exit 0 | `verified`, not `ok`, exit 1 | `verified: false` (Docker down, restore timed out...) |
+| `security_scan` | carabiner | exit 0 and nothing it couldn't check | exit 1: a new finding at or above the threshold | exit 0 but `ENGINE-ERROR`, `CI000` or `GL000` in `new` (a scanner crashed, a file didn't parse); exit 2 |
+| `network_allowlist` | drift | `status: pass`, exit 0 | `status: fail`, exit 1 | `status: unverified`, exit 2 (a declared device never appeared, no claims, an empty capture) |
+| `scheduled_jobs` | escrow | every job `ok` | any job `failed`, `overdue` or `disabled` | any job `never_seen`; no job at all; exit 1 with nothing failing (a repository it couldn't read) |
+| `receipt` | receipt | the expected status | another status | the receipt says `unverified` |
+
+A job escrow marks as disabled on purpose is left out, as escrow leaves it
+out. carabiner omits an engine whose scanner isn't installed from its JSON,
+so `security_scan` vouches only for the engines that ran (`all: true` on a
+machine with the scanners runs them all). The test suite replays recorded
+runs of each tool (`tests/fixtures/`) and, in CI, runs the real ones.
 
 ## Secrets and read-only access
 

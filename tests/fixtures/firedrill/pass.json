@@ -1,0 +1,86 @@
+{
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "report": {
+    "dump": "app.sql",
+    "tier": "full",
+    "verified": true,
+    "ok": true,
+    "worst_severity": null,
+    "total_seconds": 4.7,
+    "rto_budget_seconds": null,
+    "archive": {
+      "archive_version": "plain",
+      "format": "plain",
+      "restored_into_major": 16,
+      "server_major": "16",
+      "server_version": "16.4",
+      "size_bytes": 270,
+      "source_dbname": null,
+      "target_major_requested": "16"
+    },
+    "stages": [
+      {
+        "name": "fetch",
+        "status": "ok",
+        "seconds": 0.0,
+        "detail": "270 bytes from local"
+      },
+      {
+        "name": "inspect",
+        "status": "ok",
+        "seconds": 0.0,
+        "detail": "16.4 (plain)"
+      },
+      {
+        "name": "target",
+        "status": "ok",
+        "seconds": 3.1,
+        "detail": "postgres:16"
+      },
+      {
+        "name": "restore",
+        "status": "ok",
+        "seconds": 1.2,
+        "detail": "1 table"
+      },
+      {
+        "name": "smoke",
+        "status": "ok",
+        "seconds": 0.1,
+        "detail": "customers: 2 rows"
+      },
+      {
+        "name": "structure",
+        "status": "ok",
+        "seconds": 0.1,
+        "detail": "1 table, 1 index"
+      },
+      {
+        "name": "volume",
+        "status": "not configured",
+        "seconds": 0.0,
+        "detail": ""
+      },
+      {
+        "name": "semantics",
+        "status": "not configured",
+        "seconds": 0.0,
+        "detail": ""
+      },
+      {
+        "name": "integrity",
+        "status": "ok",
+        "seconds": 0.2,
+        "detail": "amcheck: 1 index"
+      }
+    ],
+    "row_counts": {
+      "customers": 2
+    },
+    "trend": "",
+    "findings": [],
+    "suppressed": []
+  }
+}
