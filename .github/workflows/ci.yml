@@ -105,7 +105,8 @@ jobs:
           install-from: .
           upload-evidence: "false"
       - name: Write a config with no invariants in it
-        run: echo "invariants: []" > "$RUNNER_TEMP/empty.yaml"
+        run: |
+          echo "invariants: []" > "$RUNNER_TEMP/empty.yaml"
       - name: A config that would prove nothing
         id: empty
         continue-on-error: true
