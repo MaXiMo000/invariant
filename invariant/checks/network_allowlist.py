@@ -16,6 +16,9 @@ Args:
     claims: drift's claims file: each device's allowed destinations, or its
         maker's RFC 8520 MUD file
     timeout: seconds to wait for drift (default 300)
+
+Needs drift 0.5 or newer (its schema_version 1 report); an older drift's
+output is reported unverified, saying so.
 """
 from __future__ import annotations
 
@@ -40,6 +43,9 @@ def run(args: dict) -> tuple[str, str, dict]:
 def verdict(report, exit_code: int) -> tuple[str, str | None]:
     """(status, detail) from drift's schema_version 1 report; detail None
     when there is no report to read."""
+    if isinstance(report, list):
+        return UNVERIFIED, ("drift printed its pre-0.5 report, which has no overall status: "
+                            "network_allowlist needs drift-evidence 0.5 or newer")
     if not (isinstance(report, dict) and report.get("schema_version") == 1
             and report.get("status") in _EXIT and isinstance(report.get("results"), list)):
         return UNVERIFIED, None

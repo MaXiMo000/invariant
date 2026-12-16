@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -272,6 +273,12 @@ class TestMasking(unittest.TestCase):
         self.assertTrue({"p%40ss-word", "p@ss-word", "k3y-value", "quoted-pw", "from-env-1"} <= found, found)
         self.assertNotIn("require", found)
         self.assertNotIn("2", found)
+
+    def test_finding_secrets_stays_fast_on_long_values(self):
+        started = time.monotonic()
+        for value in ("key" * 20000, "a" * 50000, "x=" * 20000):
+            secrets_in({"v": value})
+        self.assertLess(time.monotonic() - started, 1.0)
 
     def test_short_values_are_not_masked(self):
         self.assertEqual(secrets_in({}, env_values={"abc", "1"}), set())

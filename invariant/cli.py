@@ -45,6 +45,10 @@ def main(argv: list[str] | None = None) -> int:
                           help="also require that the bundle was produced from this config file")
 
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # A result a console's encoding can't show must not crash the run.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     if args.command == "run" and args.sign_key and not args.evidence:
         parser.error("--sign-key needs --evidence DIR")
     try:

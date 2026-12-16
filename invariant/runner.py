@@ -17,7 +17,7 @@ import time
 from . import __version__
 from .checks import REGISTRY
 from .config import ConfigError, load_config, validate
-from .evidence import write as write_evidence
+from .evidence import BundleError, write as write_evidence
 from .signing import SigningError
 from .model import CheckResult, FAIL, PASS, UNVERIFIED, overall
 from .redact import scrub, secrets_in
@@ -31,7 +31,7 @@ _ENV_REF = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 class EnvRefError(ValueError):
     """A ${VAR} reference in an invariant's args names an environment
-    variable that isn't set."""
+    variable that isn't set, or is empty."""
 
 
 def _expand_env_refs(value, substituted: set):
@@ -45,10 +45,14 @@ def _expand_env_refs(value, substituted: set):
     if isinstance(value, str):
         def _sub(m: re.Match) -> str:
             var = m.group(1)
-            if var not in os.environ:
-                raise EnvRefError(f"${{{var}}} is referenced but {var} is not set")
-            substituted.add(os.environ[var])
-            return os.environ[var]
+            value = os.environ.get(var)
+            if not value:
+                # An empty value would turn `path: ${DIR}` into the current
+                # directory; CI sets a missing secret to "".
+                state = "is set but empty" if var in os.environ else "is not set"
+                raise EnvRefError(f"${{{var}}} is referenced but {var} {state}")
+            substituted.add(value)
+            return value
         return _ENV_REF.sub(_sub, value)
     if isinstance(value, dict):
         return {k: _expand_env_refs(v, substituted) for k, v in value.items()}
@@ -70,13 +74,14 @@ def run_all(invariants: list[dict]) -> list[CheckResult]:
         secrets: set[str] = set()
         try:
             substituted: set[str] = set()
-            args = _expand_env_refs(inv.get("args") or {}, substituted)
+            args = _expand_env_refs(inv.get("args", {}), substituted)
             secrets = secrets_in(args, substituted)
             status, detail, evidence = REGISTRY[check_type].run(args)
         except EnvRefError as exc:
             status, detail, evidence = UNVERIFIED, str(exc), {}
         except Exception as exc:  # noqa: BLE001 - a broken check is unverified, not a crash
-            status, detail, evidence = UNVERIFIED, f"check raised {exc!r}", {}
+            # str(), bounded: an exception's repr can carry a whole file's bytes.
+            status, detail, evidence = UNVERIFIED, f"check raised {type(exc).__name__}: {str(exc)[:300]}", {}
         # The one place secrets are removed: nothing is printed, hashed or
         # written before this.
         results.append(CheckResult(name, check_type, status, scrub(detail, secrets),
@@ -127,7 +132,7 @@ def _now() -> str:
 def run(config_path: str, evidence_dir: str | None, only: list[str] | None = None,
         as_json: bool = False, allow_unverified: bool = False, sign_key: str | None = None) -> int:
     try:
-        invariants = load_config(config_path, only=only)
+        invariants, config_sha256 = load_config(config_path, only=only)
     except ConfigError as exc:
         if as_json:
             print(json.dumps(report([], exc.errors), indent=2))
@@ -139,19 +144,24 @@ def run(config_path: str, evidence_dir: str | None, only: list[str] | None = Non
     started_at = _now()
     results = run_all(invariants)
     finished_at = _now()
+    problem = None
+    if evidence_dir:  # before printing, so a console that can't print a result loses no evidence
+        try:
+            write_evidence(results, pathlib.Path(evidence_dir), config_path=config_path,
+                           config_sha256=config_sha256, started_at=started_at,
+                           finished_at=finished_at, only=only, sign_key=sign_key)
+        except SigningError as exc:
+            problem = f"the proof bundle was written but not signed: {exc}"
+        except BundleError as exc:
+            problem = str(exc)
     if as_json:
         print(json.dumps(report(results), indent=2, default=str))
     else:
         print(render(results))
-    code = exit_code(results, allow_unverified)
-    if evidence_dir:
-        try:
-            write_evidence(results, pathlib.Path(evidence_dir), config_path=config_path,
-                           started_at=started_at, finished_at=finished_at, only=only,
-                           sign_key=sign_key)
-        except SigningError as exc:
-            print(f"invariant: the proof bundle was written but not signed: {exc}", file=sys.stderr)
-            return code or 2
-        if not as_json:
+        if evidence_dir and problem is None:
             print(f"\n  evidence written to {evidence_dir}" + (" and signed" if sign_key else ""))
+    code = exit_code(results, allow_unverified)
+    if problem:
+        print(f"invariant: {problem}", file=sys.stderr)
+        return code or 2
     return code

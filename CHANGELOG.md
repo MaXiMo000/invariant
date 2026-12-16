@@ -8,8 +8,9 @@
   every problem listed and exit code 2: an empty file, `invariants: []`, an
   unknown check type, a misspelled or missing key (top level, per invariant,
   or inside a check's args), a duplicate name, a name that isn't a plain file
-  name, or a `--check` naming no invariant. These used to pass green or run
-  nothing.
+  name, a key left with no value (`must_equal:` or `timeout:`), or a
+  `--check` naming no invariant. These used to pass green, run nothing, or
+  wait forever.
 - Exit codes: 0 every check passed, 1 any failed, 2 any unverified (and none
   failed) or the run could not happen. Unverified used to exit 1.
 - `--json` prints one document, `{schema_version: 1, invariant_version,
@@ -26,6 +27,10 @@
   unverified, not a pass.
 - `receipt`: a receipt whose own status is `unverified` is unverified, not
   a fail.
+- A `${VAR}` that is set but empty makes the check unverified; it used to
+  substitute `""` (for a path, the current directory).
+- The Action installs invariant-verify 0.3.0 or later, the first version
+  whose JSON it reads.
 
 ### Added
 
@@ -48,6 +53,8 @@
   passwords in URLs and connection strings, token-like query parameters,
   including what wrapped tools print.
 - Postgres queries run in read-only transactions.
+- The proof bundle is never written through a symlink left in its
+  directory.
 - `invariant --version`.
 - Action: `status` output and `allow-unverified` input; a refused config is
   listed in the job summary.

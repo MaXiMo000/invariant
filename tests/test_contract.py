@@ -111,6 +111,25 @@ class TestConfigIsRefused(_CliCase):
                            "    args: {export: x.json, categories: [{name: photos}]}\n",
                            "categories[0]: needs json_path or file_glob")
 
+    def test_a_key_left_blank(self):
+        # A blank must_equal used to match a query that returned no row, and
+        # a blank timeout meant none at all.
+        self.assertRefused("invariants:\n  - name: a\n    check: sql\n"
+                           "    args: {dsn: x.db, query: 'SELECT 1', must_equal: }\n"
+                           "  - {name: b, check: http, args: {url: 'http://x', timeout: }}\n",
+                           "invariant 'a': args: key 'must_equal' has no value",
+                           "invariant 'b': args: key 'timeout' has no value")
+
+    def test_a_name_with_a_trailing_newline(self):
+        self.assertRefused('invariants:\n  - {name: "here\\n", check: filesystem, args: {path: .}}\n',
+                           "name must be")
+
+    def test_a_yaml_error_never_echoes_the_line_it_is_on(self):
+        err = self.assertRefused('invariants:\n  - name: a\n    check: sql\n'
+                                 '    args: {dsn: "postgresql://app:Hunter2Secret@db/prod, query: x}\n',
+                                 "is not valid YAML", "at line")
+        self.assertNotIn("Hunter2Secret", err)
+
     def test_args_that_are_not_a_mapping(self):
         self.assertRefused("invariants:\n  - {name: a, check: filesystem, args: [path]}\n",
                            "invariant 'a': args: must be a mapping")
@@ -171,7 +190,9 @@ class TestConfigIsRefused(_CliCase):
         self.assertGreater(len(configs), 3)
         for path in configs:
             with self.subTest(path=path.name):
-                load_config(str(path))
+                invariants, digest = load_config(str(path))
+                self.assertTrue(invariants)
+                self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
 
 class TestExitCodes(_CliCase):
@@ -203,6 +224,34 @@ class TestExitCodes(_CliCase):
             code, _, err = self.cli(self.entries(PASSING))
         self.assertEqual(code, 2)
         self.assertIn("nothing was verified", err)
+
+    def test_an_empty_environment_variable_is_unverified_not_the_current_directory(self):
+        os.environ["INVARIANT_TEST_EMPTY"] = ""
+        code, out, _ = self.cli("invariants:\n  - {name: d, check: filesystem, "
+                                "args: {path: '${INVARIANT_TEST_EMPTY}', type: dir}}\n", "--json")
+        self.assertEqual(code, 2)
+        self.assertIn("INVARIANT_TEST_EMPTY is set but empty", json.loads(out)["results"][0]["detail"])
+
+    def test_an_exception_is_reported_briefly(self):
+        from invariant.checks import filesystem
+        with mock.patch.object(filesystem, "run", side_effect=RuntimeError("x" * 5000)):
+            code, out, _ = self.cli(self.entries(PASSING), "--json")
+        detail = json.loads(out)["results"][0]["detail"]
+        self.assertEqual(code, 2)
+        self.assertTrue(detail.startswith("check raised RuntimeError: xxx"))
+        self.assertLess(len(detail), 400)
+
+    def test_a_console_that_cannot_print_a_result_changes_nothing(self):
+        # A Windows console (cp1252) can't encode every character a tool prints.
+        here = self.dir.as_posix()
+        (self.dir / "invariant.yaml").write_text(
+            f"invariants:\n  - {{name: arrow, check: filesystem, args: {{path: '{here}/a\u2192b'}}}}\n",
+            encoding="utf-8")
+        stream = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+        with contextlib.redirect_stdout(stream):
+            code = main(["run", str(self.dir / "invariant.yaml"), "--evidence", str(self.dir / "proof")])
+        self.assertEqual(code, 1)
+        self.assertTrue((self.dir / "proof" / "manifest.json").exists())
 
     def test_nothing_checked_is_never_a_pass(self):
         self.assertEqual(overall([]), UNVERIFIED)

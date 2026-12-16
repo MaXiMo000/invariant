@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import platform
 import shutil
@@ -31,6 +32,10 @@ SIGNATURE = MANIFEST + ".sig"
 EVIDENCE_DIR = "evidence"
 UNSIGNED_NOTE = ("not signature-checked: the hashes show the files match the manifest, "
                  "not who wrote it (sign with --sign-key, verify with --allowed-signers)")
+
+
+class BundleError(Exception):
+    """The bundle directory can't be written safely."""
 
 
 def _sha256(data: bytes) -> str:
@@ -59,13 +64,26 @@ def _previous_results(out_dir: pathlib.Path) -> list[pathlib.Path]:
         names = [e["name"] for e in entries]
     except (OSError, ValueError, KeyError, TypeError):
         return []
-    return [out_dir / EVIDENCE_DIR / f"{n}.json" for n in names if isinstance(n, str) and NAME.match(n)]
+    return [out_dir / EVIDENCE_DIR / f"{n}.json" for n in names if isinstance(n, str) and NAME.fullmatch(n)]
+
+
+def _write_new(path: pathlib.Path, data: bytes) -> None:
+    """Writes `data` as a new file at `path`. Whatever was there, a symlink
+    included, is removed rather than written through."""
+    path.unlink(missing_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o644)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
 
 
 def write(results: list[CheckResult], out_dir: pathlib.Path, *, config_path: str | None = None,
-          started_at: str | None = None, finished_at: str | None = None,
-          only: list[str] | None = None, sign_key: str | None = None) -> None:
-    """Raises SigningError if sign_key is given and the manifest can't be signed."""
+          config_sha256: str | None = None, started_at: str | None = None,
+          finished_at: str | None = None, only: list[str] | None = None,
+          sign_key: str | None = None) -> None:
+    """Raises BundleError if out_dir can't be written safely, SigningError if
+    sign_key is given and the manifest can't be signed."""
+    if (out_dir / EVIDENCE_DIR).is_symlink():
+        raise BundleError(f"refusing to write the proof bundle: {out_dir / EVIDENCE_DIR} is a symlink")
     for stale in _previous_results(out_dir):
         stale.unlink(missing_ok=True)
     (out_dir / EVIDENCE_DIR).mkdir(parents=True, exist_ok=True)
@@ -73,7 +91,7 @@ def write(results: list[CheckResult], out_dir: pathlib.Path, *, config_path: str
     for r in results:
         data = json.dumps(r.as_dict(), indent=2, sort_keys=True, default=str).encode("utf-8")
         rel = f"{EVIDENCE_DIR}/{r.name}.json"
-        (out_dir / rel).write_bytes(data)
+        _write_new(out_dir / rel, data)
         checks.append({"name": r.name, "check": r.check, "status": r.status,
                        "file": rel, "sha256": _sha256(data)})
     tools = sorted({REGISTRY[r.check].TOOL for r in results if hasattr(REGISTRY[r.check], "TOOL")})
@@ -85,14 +103,12 @@ def write(results: list[CheckResult], out_dir: pathlib.Path, *, config_path: str
         "invariant": {"version": __version__, "python": platform.python_version()},
         "checkers": {tool: _tool_version(tool) for tool in tools},
         "config": None if config_path is None else {
-            "path": config_path,
-            "sha256": _sha256(pathlib.Path(config_path).read_bytes()),
-            "only": only,
+            "path": config_path, "sha256": config_sha256, "only": only,
         },
         "checks": checks,
     }
     path = out_dir / MANIFEST
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    _write_new(path, (json.dumps(manifest, indent=2) + "\n").encode("utf-8"))
     if sign_key:
         sign(path, sign_key)
     else:
@@ -116,7 +132,7 @@ def verify(bundle: pathlib.Path, allowed_signers: str | None = None,
     for entry in checks:
         name = entry.get("name") if isinstance(entry, dict) else None
         rel = f"{EVIDENCE_DIR}/{name}.json"
-        if not (isinstance(name, str) and NAME.match(name) and entry.get("file") == rel):
+        if not (isinstance(name, str) and NAME.fullmatch(name) and entry.get("file") == rel):
             problems.append(f"manifest entry {entry!r} does not name a file in {EVIDENCE_DIR}/")
             continue
         listed.add(rel)

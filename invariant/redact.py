@@ -24,9 +24,10 @@ MASK = "[REDACTED]"
 MIN_LENGTH = 4
 
 _USERINFO_PASSWORD = re.compile(r"://[^/\s:@]*:([^/\s]+)@")
-_SECRET_PAIR = re.compile(
-    r"(?i)[\w.-]*(?:pass|pwd|secret|token|key|auth|sig|credential)[\w.-]*\s*="
-    r"\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s&;'\"]+))")
+# A name=value pair, matched only from the start of a name and with a bounded
+# name, so the scan stays linear on long values; the name is then tested.
+_PAIR = re.compile(r"(?<![\w.-])([\w.-]{1,128})\s*=\s*(?:'([^']*)'|\"([^\"]*)\"|([^\s&;'\"]+))")
+_SECRET_NAME = re.compile(r"(?i)pass|pwd|secret|token|key|auth|sig|credential")
 
 
 def _walk_strings(value):
@@ -45,7 +46,9 @@ def secrets_in(args, env_values=()) -> set[str]:
     found = set(env_values)
     for text in _walk_strings(args):
         found.update(_USERINFO_PASSWORD.findall(text))
-        found.update(v for groups in _SECRET_PAIR.findall(text) for v in groups if v)
+        for name, *values in _PAIR.findall(text):
+            if _SECRET_NAME.search(name):
+                found.update(v for v in values if v)
     variants = {form for s in found for form in (s, unquote_plus(s), quote(s, safe=""))}
     return {s for s in variants if len(s) >= MIN_LENGTH}
 

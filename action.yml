@@ -36,7 +36,7 @@ inputs:
     required: false
     default: ""
   version:
-    description: Version of invariant-verify to install (a PyPI version). Default latest.
+    description: Version of invariant-verify to install (a PyPI version, 0.3.0 or later). Default latest.
     required: false
     default: ""
   install-from:
@@ -78,7 +78,10 @@ runs:
         set -euo pipefail
         spec="${FROM:-invariant-verify}"
         [ -n "$EXTRAS" ] && spec="$spec[$EXTRAS]"
-        [ -z "$FROM" ] && [ -n "$VERSION" ] && spec="$spec==$VERSION"
+        if [ -z "$FROM" ]; then
+          # The JSON document the next step reads first shipped in 0.3.0.
+          if [ -n "$VERSION" ]; then spec="$spec==$VERSION"; else spec="$spec>=0.3.0"; fi
+        fi
         python3 -m pip install --disable-pip-version-check --quiet "$spec"
 
     - name: Run the checks
@@ -99,8 +102,9 @@ runs:
         [ "$ALLOW_UNVERIFIED" = "true" ] && args+=(--allow-unverified)
         IFS=',' read -ra names <<< "$CHECKS"
         for n in ${names[@]+"${names[@]}"}; do n="$(echo "$n" | xargs)"; [ -n "$n" ] && args+=(--check "$n"); done
-        invariant "${args[@]}" > invariant-results.json
-        code=$?
+        # Composite bash steps run with -e: capture the code instead of stopping.
+        code=0
+        invariant "${args[@]}" > invariant-results.json || code=$?
         python3 - invariant-results.json "$code" >> "$GITHUB_OUTPUT" <<'PY'
         import json, sys
         try:

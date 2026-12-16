@@ -13,6 +13,7 @@ can't express.
 from __future__ import annotations
 
 import difflib
+import hashlib
 import pathlib
 import re
 
@@ -21,7 +22,7 @@ import yaml
 from .checks import REGISTRY
 
 # Names become evidence file names, so they must be plain and portable.
-NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$")
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")  # always fullmatch()
 _ENTRY = {"name": "required", "check": "required", "args": "optional"}
 
 
@@ -49,6 +50,10 @@ def check_shape(value, spec, where: str) -> list[str]:
         if key not in value:
             if sub != "optional":
                 errors.append(f"{where}: missing required key {key!r}")
+        elif value[key] is None:
+            # `must_equal:` left blank would compare against a missing row and
+            # pass; `timeout:` left blank would mean no timeout at all.
+            errors.append(f"{where}: key {key!r} has no value")
         elif isinstance(sub, (dict, list)):
             errors += check_shape(value[key], sub, f"{where}.{key}")
     errors += [f"{where}: {_unknown(key, spec)}" for key in value if key not in spec]
@@ -71,7 +76,7 @@ def validate(data) -> list[str]:
             continue
         name, check = inv["name"], inv["check"]
         where = f"invariant {name!r}" if isinstance(name, str) else f"invariants[{i}]"
-        if not isinstance(name, str) or not NAME.match(name):
+        if not isinstance(name, str) or not NAME.fullmatch(name):
             errors.append(f"{where}: name must be 1-100 letters, digits, '_', '-' or '.', "
                           "starting with a letter or digit")
         elif name.lower() in seen:
@@ -84,7 +89,7 @@ def validate(data) -> list[str]:
                           + (f" (did you mean {hint[0]!r}?)" if hint else "")
                           + f"; known: {', '.join(sorted(REGISTRY))}")
             continue
-        args = {} if inv.get("args") is None else inv["args"]
+        args = inv.get("args", {})
         arg_errors = check_shape(args, module.ARGS, f"{where}: args")
         if not arg_errors and hasattr(module, "validate"):
             arg_errors = [f"{where}: args: {e}" for e in module.validate(args)]
@@ -92,14 +97,23 @@ def validate(data) -> list[str]:
     return errors
 
 
-def load_config(path: str, only: list[str] | None = None) -> list[dict]:
-    """The validated invariants, filtered to `only` if given. Raises ConfigError."""
+def load_config(path: str, only: list[str] | None = None) -> tuple[list[dict], str]:
+    """(the validated invariants, filtered to `only` if given; the SHA-256 of
+    the exact bytes parsed). Raises ConfigError."""
     try:
-        data = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+        raw = pathlib.Path(path).read_bytes()
+        data = yaml.safe_load(raw.decode("utf-8"))
     except OSError as exc:
         raise ConfigError([f"cannot read {path}: {exc.strerror or exc}"]) from None
+    except UnicodeDecodeError:
+        raise ConfigError([f"{path} is not UTF-8 text"]) from None
     except yaml.YAMLError as exc:
-        raise ConfigError([f"{path} is not valid YAML: {exc}"]) from None
+        # Only the problem and its position: PyYAML's full message quotes the
+        # offending line, which may hold a credential.
+        mark = getattr(exc, "problem_mark", None)
+        at = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        problem = getattr(exc, "problem", None) or type(exc).__name__
+        raise ConfigError([f"{path} is not valid YAML: {problem}{at}"]) from None
     errors = validate(data)
     if errors:
         raise ConfigError(errors)
@@ -110,4 +124,4 @@ def load_config(path: str, only: list[str] | None = None) -> list[dict]:
         if missing:
             raise ConfigError([f"--check {n!r}: no invariant by that name in {path}" for n in missing])
         invariants = [inv for inv in invariants if inv["name"] in only]
-    return invariants
+    return invariants, hashlib.sha256(raw).hexdigest()

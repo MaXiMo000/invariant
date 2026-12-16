@@ -122,6 +122,13 @@ class TestContradictions(unittest.TestCase):
         status, _, _ = replay("drift", {"exit_code": 0, "stdout": json.dumps(report), "stderr": ""})
         self.assertEqual(status, UNVERIFIED)
 
+    def test_drift_before_0_5_says_which_version_is_needed(self):
+        # drift-evidence 0.4 printed a bare list with no overall status.
+        old = json.dumps([{"device_id": "10.0.0.2", "status": "fail", "detail": "contacted x.example"}])
+        status, detail, _ = replay("drift", {"exit_code": 1, "stdout": old, "stderr": ""})
+        self.assertEqual(status, UNVERIFIED)
+        self.assertIn("needs drift-evidence 0.5 or newer", detail)
+
     def test_escrow_failing_jobs_with_exit_0(self):
         self.assertEqual(replay("escrow", dict(recorded("escrow", "check_mixed"), exit_code=0))[0], UNVERIFIED)
 
@@ -186,6 +193,14 @@ class TestReceipt(unittest.TestCase):
             status, detail, _ = receipt.run({"path": str(path)})
         self.assertEqual(status, UNVERIFIED)
         self.assertIn("no --declare scope", detail)
+
+    def test_a_file_that_is_not_text_is_unverified_and_not_echoed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "receipt.json"
+            path.write_bytes(b"\xff" * 5000)
+            status, detail, _ = receipt.run({"path": str(path)})
+        self.assertEqual(status, UNVERIFIED)
+        self.assertLess(len(detail), 400)
 
 
 def _installed(tool: str):

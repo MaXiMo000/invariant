@@ -16,10 +16,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent))
 
-from invariant import __version__  # noqa: E402
+from invariant import __version__, runner  # noqa: E402
 from invariant.cli import main  # noqa: E402
 from invariant.evidence import UNSIGNED_NOTE  # noqa: E402
 
@@ -91,6 +92,18 @@ class TestManifest(_BundleCase):
         checkers = self.manifest["checkers"]
         self.assertEqual(list(checkers), ["carabiner"])
         self.assertTrue(checkers["carabiner"] is None or "carabiner" in checkers["carabiner"].lower())
+
+    def test_the_config_hash_is_of_the_bytes_that_ran(self):
+        original = _sha(self.config)
+        real_run_all = runner.run_all
+
+        def edit_mid_run(invariants):
+            self.config.write_text(self.config.read_text() + "# edited during the run\n")
+            return real_run_all(invariants)
+
+        with mock.patch.object(runner, "run_all", side_effect=edit_mid_run):
+            self.produce()
+        self.assertEqual(self.manifest["config"]["sha256"], original)
 
     def test_a_check_filter_is_recorded(self):
         self.produce("--check", "here")
@@ -249,6 +262,32 @@ class TestSigning(_BundleCase):
                                 "--sign-key", str(self.dir / "no-such-key"))
         self.assertEqual(code, 2)
         self.assertIn("written but not signed", err)
+
+
+@unittest.skipIf(os.name == "nt", "creating symlinks needs extra privileges on Windows")
+class TestSymlinksInTheBundleDirectory(_BundleCase):
+    def setUp(self):
+        super().setUp()
+        self.outside = self.dir / "outside"
+        self.outside.mkdir()
+
+    def test_an_evidence_directory_that_is_a_symlink_is_refused(self):
+        self.bundle.mkdir()
+        (self.bundle / "evidence").symlink_to(self.outside, target_is_directory=True)
+        code, _, err = self.cli("run", str(self.config), "--evidence", str(self.bundle))
+        self.assertEqual(code, 1)  # the run's own verdict stands; the bundle is not written
+        self.assertIn("is a symlink", err)
+        self.assertEqual(list(self.outside.iterdir()), [])
+
+    def test_a_result_file_that_is_a_symlink_is_replaced_not_written_through(self):
+        (self.bundle / "evidence").mkdir(parents=True)
+        target = self.outside / "precious.txt"
+        target.write_text("keep me")
+        (self.bundle / "evidence" / "here.json").symlink_to(target)
+        self.produce()
+        self.assertEqual(target.read_text(), "keep me")
+        self.assertFalse((self.bundle / "evidence" / "here.json").is_symlink())
+        self.assertEqual(self.verify()[0], 0)
 
 
 class TestSignKeyNeedsABundle(unittest.TestCase):

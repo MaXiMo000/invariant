@@ -28,7 +28,7 @@ def run(args: dict) -> tuple[str, str, dict]:
 
     try:
         record = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8, or not JSON
         return UNVERIFIED, f"could not read receipt at {path}: {exc}", {"path": path}
 
     inner = record.get("receipt", {})

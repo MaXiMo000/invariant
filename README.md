@@ -62,8 +62,8 @@ pip install invariant-verify
 
 PyPI blocks the plain name `invariant`; the command and the `invariant`
 import are unaffected. Python 3.10 or newer. Install the tools behind the
-check types you use: `firedrill`, `carabiner-sec`, `drift-evidence`,
-`escrow-evidence`, and `"invariant-verify[postgres]"` for a `postgres://` dsn.
+check types you use: `firedrill`, `carabiner-sec`, `drift-evidence` (0.5 or
+newer), `escrow-evidence`, and `"invariant-verify[postgres]"` for a `postgres://` dsn.
 A check whose tool is missing is reported `unverified`, never skipped.
 
 ## Use
@@ -102,7 +102,8 @@ keeps the trivial cases built in:
   [drift](https://github.com/MaXiMo000/drift), which reads what every device
   actually contacted (a packet capture or Zeek logs) and checks it against
   each device's declared allow-list or its maker's MUD file.
-  `args: {capture: capture.pcap, claims: claims.yaml}`.
+  `args: {capture: capture.pcap, claims: claims.yaml}`. Needs drift 0.5 or
+  newer; an older drift's report is unverified, and says so.
 - **`scheduled_jobs`** shells out to
   [escrow](https://github.com/MaXiMo000/escrow), which finds scheduled jobs
   that stopped running and told no one: GitHub Actions schedules (including
@@ -245,8 +246,9 @@ invariant: invariant.yaml is not a valid config:
 ```
 
 An empty file, `invariants: []`, an unknown check type, a misspelled or
-missing key (top level, per invariant, or inside a check's arguments), a
-duplicate name and a name that isn't a plain file name are all errors. A
+missing key (top level, per invariant, or inside a check's arguments), a key
+left with no value (`must_equal:`, `timeout:`), a duplicate name and a name
+that isn't a plain file name are all errors. A
 typo can't quietly turn a check into a no-op that passes.
 
 ## The proof bundle
@@ -293,7 +295,9 @@ Keep the signing key where only the job that runs invariant can use it.
 Any string arg on any check can reference an environment variable —
 `dsn: ${PROD_DSN}` (whole value) or `dsn: postgresql://user:${PROD_PASSWORD}@host/db`
 (embedded) — so a credential never has to be written into `invariant.yaml`
-itself, which typically lives in the repo being checked.
+itself, which typically lives in the repo being checked. A `${VAR}` that is
+unset or empty makes that check unverified: an empty value would otherwise
+turn `path: ${DIR}` into the current directory.
 
 Before anything is printed, hashed or written, every result's detail and
 evidence is masked (`[REDACTED]`) for: every value substituted from a
