@@ -103,7 +103,8 @@ def report(results: list[CheckResult], errors: list[str] = ()) -> dict:
 
 
 def render(results: list[CheckResult]) -> str:
-    lines = [f"  [{_MARK[r.status]:<4}] {r.name:<30} {r.seconds:6.2f}s  {r.detail}"
+    width = max((len(r.name) for r in results), default=0)
+    lines = [f"  [{_MARK[r.status]:<4}] {r.name:<{width}} {r.seconds:6.2f}s  {r.detail}"
              for r in results]
     c = counts(results)
     lines += ["", f"  {c[PASS]} passed, {c[FAIL]} failed, {c[UNVERIFIED]} unverified"]
@@ -152,5 +153,5 @@ def run(config_path: str, evidence_dir: str | None, only: list[str] | None = Non
             print(f"invariant: the proof bundle was written but not signed: {exc}", file=sys.stderr)
             return code or 2
         if not as_json:
-            print(f"\n  evidence written to {evidence_dir}/" + (" and signed" if sign_key else ""))
+            print(f"\n  evidence written to {evidence_dir}" + (" and signed" if sign_key else ""))
     return code

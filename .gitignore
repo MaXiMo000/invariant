@@ -5,3 +5,13 @@ build/
 *.egg-info/
 .venv/
 examples/demo.db
+examples/demo.dump
+proof/
+invariant-proof/
+invariant-results.json
+
+# Local notes and assistant files stay out of the repository.
+.dev/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
