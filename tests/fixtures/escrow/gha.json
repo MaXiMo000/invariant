@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "stdout": "[\n  {\n    \"name\": \"Lock inactive closed issues (lock.yaml)\",\n    \"cron\": [\n      \"0 0 * * *\"\n    ],\n    \"state\": \"active\",\n    \"last_run\": \"2026-12-16T00:20:05Z\",\n    \"conclusion\": \"failure\",\n    \"status\": \"failed\",\n    \"detail\": \"'Lock inactive closed issues (lock.yaml)' ran on schedule 18h ago and failed\",\n    \"repo\": \"pallets/jinja\"\n  },\n  {\n    \"name\": \"Lock inactive closed issues (lock.yaml)\",\n    \"cron\": [\n      \"0 0 * * *\"\n    ],\n    \"state\": \"disabled_inactivity\",\n    \"last_run\": null,\n    \"status\": \"disabled\",\n    \"detail\": \"'Lock inactive closed issues (lock.yaml)' was disabled by GitHub after 60 days without repository activity -- its schedule no longer runs, and nothing said so\",\n    \"repo\": \"pallets/pallets-sphinx-themes\"\n  }\n]\n",
+  "stderr": ""
+}

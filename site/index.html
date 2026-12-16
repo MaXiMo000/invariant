@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>invariant — declare what must stay true</title>
-<meta name="description" content="invariant runs the checks that prove a claim instead of assuming it, and writes a proof bundle next to the report — evidence, not just a verdict.">
+<meta name="description" content="Declare what must stay true about your systems. invariant checks every line with a real verifier, keeps tamper-evident evidence, and never counts a check it couldn't run as a pass.">
 <meta property="og:title" content="invariant">
 <meta property="og:description" content="A backup that passed. A repo that's secure. A number that adds up. How do you know? invariant proves it, or says it couldn't.">
 <meta property="og:type" content="website">
@@ -131,6 +131,7 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
     <nav>
       <a href="#proof">How it proves</a>
       <a href="#checks">Check types</a>
+      <a href="#bundle">Proof bundle</a>
       <a href="#install">Install</a>
       <a href="https://github.com/MaXiMo000/invariant">GitHub</a>
     </nav>
@@ -141,8 +142,8 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
   <section class="hero" style="border:0">
     <div>
       <p class="eyebrow">DECLARE · RUN · PROVE</p>
-      <h1>A backup that passed. A repo that's secure. A number that adds up.<br><em>How do you know?</em></h1>
-      <p class="lede">invariant runs the checks that would actually catch it if any of those were false — and writes a proof bundle next to the report, so the answer isn't just an exit code someone has to trust.</p>
+      <h1>A backup that restores. A repo that's secure. A number that adds up.<br><em>How do you know?</em></h1>
+      <p class="lede">invariant checks every line you declare with a real verifier, keeps a proof bundle anyone can re-check (signed with your SSH key if you like), and never counts a check it couldn't run as a pass.</p>
       <div class="cta">
         <a class="btn" href="https://github.com/MaXiMo000/invariant#use">Run it</a>
         <a class="btn ghost" href="https://github.com/MaXiMo000/invariant">Source</a>
@@ -160,7 +161,7 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
             <text class="disk-rim-text"><textPath href="#rimpath" startOffset="2%">VERIFIED · NOT ASSUMED · VERIFIED · NOT ASSUMED ·</textPath></text>
             <circle id="ring" class="disk-ring" cx="100" cy="100" r="62" stroke="var(--patina)"/>
             <text id="glyph" class="disk-status" x="100" y="98" fill="var(--patina)">PASS</text>
-            <text id="detail" class="disk-detail" x="100" y="116">no_negative_payments</text>
+            <text id="detail" class="disk-detail" x="100" y="116">sql</text>
           </svg>
         </div>
         <p class="disk-caption" id="caption">'SELECT COUNT(*)...' = 0</p>
@@ -181,32 +182,38 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
         <pre>invariants:
   - name: no_negative_payments
     check: sql
-    args: {dsn: prod.db,
+    args: {dsn: app.db,
       query: "SELECT COUNT(*)
         FROM payments
         WHERE amount &lt; 0",
       must_equal: 0}
 
-  - name: latest_backup_restores
-    check: postgres_restore
-    args: {dump: backups/latest.dump}
+  - name: devices_contact_only_what_they_declare
+    check: network_allowlist
+    args: {capture: capture.pcap,
+           claims: claims.yaml}
 
-  - name: repo_controls_fire
-    check: security_scan
-    args: {repo: .}</pre>
+  - name: nightly_backup_restores
+    check: postgres_restore
+    args: {dump: backups/latest.sql}</pre>
       </div>
       <div class="panel">
         <div class="panel-head">$ invariant run invariant.yaml --evidence proof/</div>
-        <pre>  [<span class="t-pass">PASS</span>] no_negative_payments        0.00s  'SELECT COUNT(*)...' = 0
-  [<span class="t-fail">FAIL</span>] latest_backup_restores      4.31s  firedrill restored the
-                                        archive and found problems
-  [<span class="t-unverified">????</span>] repo_controls_fire          0.00s  carabiner is not
-                                        installed (pip install
-                                        carabiner-sec)
+        <pre>  [<span class="t-pass">PASS</span>] no_negative_payments      0.00s
+         'SELECT COUNT(*) FROM payments
+         WHERE amount &lt; 0' = 0
+  [<span class="t-fail">FAIL</span>] devices_contact_only_what_they_declare
+                                   0.36s
+         1 device(s): 1 fail; 'workstation'
+         contacted domain(s) outside its declared
+         allow-list: pagead2.googlesyndication.com
+  [<span class="t-unverified">????</span>] nightly_backup_restores   0.27s
+         firedrill could not verify the restore:
+         TARGET_UNAVAILABLE (critical)
 
   1 passed, 1 failed, 1 unverified
-
-  evidence written to proof/</pre>
+  evidence written to proof/
+  exit code 1</pre>
       </div>
     </div>
   </section>
@@ -218,7 +225,8 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
       <h2>Three statuses, not two</h2>
     </div>
     <div class="prose" style="margin-bottom:32px">
-      <p>A check that could not run — the tool isn't installed, Docker is down, a credential is missing — is not the same fact as a check that ran and found a problem. Folding both into "fail" throws away the difference; folding the first into "pass" is worse, because now the report is lying. <code>unverified</code> is its own status everywhere, and it fails the build: an invariant nobody could check is not one you get to call satisfied.</p>
+      <p>A check that could not run — the tool isn't installed, Docker is down, a credential is missing — is not the same fact as a check that ran and found a problem. Folding both into "fail" throws away the difference; folding the first into "pass" is worse, because now the report is lying. <code>unverified</code> is its own status everywhere, and it fails the build: exit <code>0</code> only when every check passed, <code>1</code> when one failed, <code>2</code> when one couldn't be verified. <code>--allow-unverified</code> opts out, and never excuses a fail.</p>
+      <p>A config that would prove nothing fails too, before anything runs: an empty file, an unknown check type, a misspelled key like <code>must_equl</code>, each named with a "did you mean".</p>
     </div>
     <div class="statuses">
       <div class="status-card">
@@ -240,16 +248,10 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
 <div class="wrap">
   <section id="checks">
     <div class="section-head">
-      <h2>Three check types today.<br>A fourth is one file.</h2>
+      <h2>Eleven check types.<br>The twelfth is one file.</h2>
       <p class="eyebrow" style="max-width:30ch">a check is <span class="mono">args → (status, detail, evidence)</span>. nothing else changes.</p>
     </div>
     <div class="checks">
-      <div class="check-card">
-        <p class="eyebrow">STDLIB ONLY</p>
-        <h3>sql</h3>
-        <p>One query, one expected scalar. Built straight into <code>sqlite3</code> — not every invariant needs a whole tool behind it.</p>
-        <p class="wraps">wraps: nothing</p>
-      </div>
       <div class="check-card">
         <p class="eyebrow">SHELLS OUT</p>
         <h3>postgres_restore</h3>
@@ -259,8 +261,62 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
       <div class="check-card">
         <p class="eyebrow">SHELLS OUT</p>
         <h3>security_scan</h3>
-        <p>Runs a repo through multiple security engines and reports only what's new since the last accepted baseline.</p>
+        <p>Runs a repo through several security engines and reports only what's new. A scanner that crashed is unverified, not clean.</p>
         <p class="wraps">wraps: <a href="https://github.com/MaXiMo000/carabiner" style="color:inherit">carabiner</a></p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">SHELLS OUT</p>
+        <h3>network_allowlist</h3>
+        <p>Reads what every device actually contacted, from a capture or Zeek logs, against its declared allow-list or MUD file.</p>
+        <p class="wraps">wraps: <a href="https://github.com/MaXiMo000/drift" style="color:inherit">drift</a></p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">SHELLS OUT</p>
+        <h3>scheduled_jobs</h3>
+        <p>Finds scheduled jobs that stopped and told no one: GitHub Actions schedules, Kubernetes CronJobs, cron jobs that ping.</p>
+        <p class="wraps">wraps: <a href="https://github.com/MaXiMo000/escrow" style="color:inherit">escrow</a></p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">READS EVIDENCE</p>
+        <h3>receipt</h3>
+        <p>Turns a receipt of what a command touched into a pass or fail inside a larger set of invariants.</p>
+        <p class="wraps">wraps: <a href="https://github.com/MaXiMo000/receipt" style="color:inherit">receipt</a></p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">READ-ONLY SQL</p>
+        <h3>sql</h3>
+        <p>One query, one expected scalar, on SQLite or Postgres over a read-only connection.</p>
+        <p class="wraps">wraps: nothing</p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">READ-ONLY SQL</p>
+        <h3>gdpr_erasure</h3>
+        <p>After a deletion request, proves no row remains for the subject in any of the stores its data could live in.</p>
+        <p class="wraps">wraps: nothing</p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">READ-ONLY SQL</p>
+        <h3>migration_diff</h3>
+        <p>Compares a live query on the source with one on the destination, so a migration's totals are checked on both ends.</p>
+        <p class="wraps">wraps: nothing</p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">STDLIB ONLY</p>
+        <h3>export_contains</h3>
+        <p>Checks a data export holds every category it promises, and that each one has real data in it.</p>
+        <p class="wraps">wraps: nothing</p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">STDLIB ONLY</p>
+        <h3>http</h3>
+        <p>Requests a URL and asserts its status and body. Only the body's length is kept as evidence.</p>
+        <p class="wraps">wraps: nothing</p>
+      </div>
+      <div class="check-card">
+        <p class="eyebrow">STDLIB ONLY</p>
+        <h3>filesystem</h3>
+        <p>Asserts a path exists (or doesn't), with its type and permission bits.</p>
+        <p class="wraps">wraps: nothing</p>
       </div>
     </div>
   </section>
@@ -270,20 +326,58 @@ footer a:hover{color:var(--brass-hi);border-color:var(--brass)}
   <section>
     <div class="section-head"><h2>Why another one</h2></div>
     <div class="prose">
-      <p>Because the interesting part was never the runner — it's what backs each check. invariant doesn't reimplement backup verification or security scanning; it wraps tools that already do those honestly and reads their own reports as evidence, rather than trusting an exit code to summarize what happened.</p>
-      <p>Four repos that each individually prove one claim — this backup works, this repo is secure, these numbers reconcile — become one config file that proves all of it, with one report and one evidence directory next to it. A fifth check type is one new file under <code>checks/</code>, not a rewrite of the runner.</p>
+      <p>Because the interesting part was never the runner — it's what backs each check. invariant doesn't reimplement backup verification, security scanning or traffic analysis; it wraps tools that already do those honestly and reads their own reports as evidence, rather than trusting an exit code to summarize what happened. When a tool's exit code contradicts its own report, the check is unverified.</p>
+      <p>Separate tools that each prove one claim — this backup restores, this repo is clean, this device stays in bounds, these jobs still run — become one config file that proves all of it, with one report and one proof bundle.</p>
     </div>
   </section>
 </div>
 
 <div class="wrap">
+  <section id="bundle">
+    <div class="section-head">
+      <h2>Proof you can check later</h2>
+      <p class="eyebrow" style="max-width:34ch">hashed, optionally signed, re-checked by one command</p>
+    </div>
+    <div class="proof">
+      <div class="panel">
+        <div class="panel-head">$ invariant run … --evidence proof/ --sign-key ci_key</div>
+        <pre>proof/
+  manifest.json
+    run status, start and finish
+    (UTC), invariant's and each
+    wrapped tool's version, the
+    config's and every result's
+    SHA-256
+  manifest.json.sig
+    ssh-keygen -Y signature
+  evidence/&lt;name&gt;.json
+    one check's full result</pre>
+      </div>
+      <div class="panel">
+        <div class="panel-head">$ invariant verify proof/ --allowed-signers allowed_signers</div>
+        <pre>  3 check(s), run status 'fail',
+    started 2026-12-16T18:47:12+00:00
+  intact: every file matches the manifest
+  signed by ci@example.com
+    (namespace invariant-proof)</pre>
+      </div>
+    </div>
+    <div class="prose" style="margin-top:32px">
+      <p><strong>What the hashes prove:</strong> nothing in the bundle was edited, added or deleted without also rewriting the manifest. <strong>What they don't:</strong> who produced it — anyone who can edit the bundle can recompute them. A signature with your SSH key closes that gap. Even signed, a bundle can't show the machine that ran the checks was honest or its clock right, and secrets are masked out of every file before anything is hashed.</p>
+    </div>
+  </section>
+</div>
+<div class="wrap">
   <section id="install" class="install">
     <div class="section-head"><h2>Install</h2></div>
-    <pre>pip install invariant-verify           # + firedrill / carabiner-sec
-                                       # for the checks that need them
+    <pre>pip install invariant-verify
+# plus the tools behind the check types you use:
+#   firedrill  carabiner-sec  drift-evidence  escrow-evidence
+#   "invariant-verify[postgres]" for a postgres:// dsn
 
 python examples/make_demo_db.py
-invariant run examples/invariant.yaml --evidence proof/</pre>
+invariant run examples/invariant.yaml --evidence proof/
+invariant verify proof/</pre>
   </section>
 </div>
 
@@ -293,7 +387,9 @@ invariant run examples/invariant.yaml --evidence proof/</pre>
     <div class="fam">
       <a href="https://github.com/MaXiMo000/firedrill">firedrill</a>
       <a href="https://github.com/MaXiMo000/carabiner">carabiner</a>
-      <a href="https://github.com/MaXiMo000/recur">recur</a>
+      <a href="https://github.com/MaXiMo000/drift">drift</a>
+      <a href="https://github.com/MaXiMo000/escrow">escrow</a>
+      <a href="https://github.com/MaXiMo000/receipt">receipt</a>
     </div>
   </div>
 </footer>
@@ -303,9 +399,9 @@ invariant run examples/invariant.yaml --evidence proof/</pre>
 // hero is a real demo of the report, not an illustration of one.
 (function(){
   var states = [
-    {status:"PASS", color:"var(--patina)", detail:"no_negative_payments", caption:"'SELECT COUNT(*)...' = 0"},
-    {status:"FAIL", color:"var(--rust)", detail:"latest_backup_restores", caption:"firedrill found problems"},
-    {status:"UNVERIFIED", color:"var(--brass-hi)", detail:"repo_controls_fire", caption:"carabiner is not installed"}
+    {status:"PASS", color:"var(--patina)", detail:"sql", caption:"'SELECT COUNT(*) ...' = 0"},
+    {status:"FAIL", color:"var(--rust)", detail:"network_allowlist", caption:"contacted pagead2.googlesyndication.com"},
+    {status:"UNVERIFIED", color:"var(--brass-hi)", detail:"postgres_restore", caption:"Docker unavailable: not a pass"}
   ];
   var i = 0;
   var glyph = document.getElementById('glyph');

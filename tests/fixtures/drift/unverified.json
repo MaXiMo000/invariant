@@ -1,0 +1,5 @@
+{
+  "exit_code": 2,
+  "stdout": "{\n  \"schema_version\": 1,\n  \"status\": \"unverified\",\n  \"results\": [\n    {\n      \"device_id\": \"145.254.160.237\",\n      \"mac\": \"00:00:01:00:00:00\",\n      \"seen\": true,\n      \"observed_domains\": [\n        \"pagead2.googlesyndication.com\",\n        \"www.ethereal.com\"\n      ],\n      \"direct_ips\": [],\n      \"status\": \"pass\",\n      \"detail\": \"'workstation' only contacted declared destinations\",\n      \"unexpected_domains\": [],\n      \"unexpected_ips\": []\n    },\n    {\n      \"device_id\": \"aa:bb:cc:dd:ee:f0\",\n      \"mac\": null,\n      \"seen\": false,\n      \"observed_domains\": [],\n      \"direct_ips\": [],\n      \"status\": \"unverified\",\n      \"detail\": \"'camera' is declared but never appeared in the traffic -- check its id (IP or MAC) and that the capture covers it\",\n      \"unexpected_domains\": [],\n      \"unexpected_ips\": []\n    }\n  ]\n}\n",
+  "stderr": ""
+}

@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install --disable-pip-version-check -e .
-      - run: python tests/test_invariant.py
+      - run: python -m unittest discover -s tests
 
       # The tag and the packaged version must be the same thing, or the repo
       # ships vX.Y.Z built from a tree that still says something else.

@@ -22,22 +22,23 @@ Args:
 from __future__ import annotations
 
 import re
-import sqlite3
 
 from ..model import FAIL, PASS, UNVERIFIED
-from .sql import _PG_SCHEMES, _redact_dsn
+from .sql import placeholder, scalar
 
 _SAFE_IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+ARGS = {"dsn": "required", "subject_id": "required",
+        "stores": [{"table": "required", "column": "required"}]}
 
 
 def run(args: dict) -> tuple[str, str, dict]:
     dsn = args["dsn"]
     subject_id = args["subject_id"]
     stores = args["stores"]
-    safe_dsn = _redact_dsn(dsn)
 
     if not stores:
-        return UNVERIFIED, "no stores declared to check -- nothing to verify", {"dsn": safe_dsn}
+        return UNVERIFIED, "no stores declared to check -- nothing to verify", {"dsn": dsn}
 
     checked = []
     residual = []
@@ -47,21 +48,20 @@ def run(args: dict) -> tuple[str, str, dict]:
             return UNVERIFIED, (
                 f"'{table}'/'{column}' is not a plain identifier -- refusing to "
                 "build a query from it"
-            ), {"dsn": safe_dsn, "stores_checked": checked}
+            ), {"dsn": dsn, "stores_checked": checked}
 
-        if dsn.startswith(_PG_SCHEMES):
-            count, err = _count_postgres(dsn, table, column, subject_id)
-        else:
-            count, err = _count_sqlite(dsn, table, column, subject_id)
+        count, err = scalar(
+            dsn, f"SELECT COUNT(*) FROM {table} WHERE {column} = {placeholder(dsn)}",  # noqa: S608 -- identifiers validated above
+            (subject_id,))
 
         if err:
-            return UNVERIFIED, f"{table}: {err}", {"dsn": safe_dsn, "stores_checked": checked}
+            return UNVERIFIED, f"{table}: {err}", {"dsn": dsn, "stores_checked": checked}
 
         checked.append({"table": table, "column": column, "remaining": count})
         if count:
             residual.append(f"{table}.{column}")
 
-    evidence = {"dsn": safe_dsn, "subject_id": str(subject_id), "stores_checked": checked}
+    evidence = {"dsn": dsn, "subject_id": str(subject_id), "stores_checked": checked}
     if residual:
         return FAIL, f"subject {subject_id} still has data in: {', '.join(residual)}", evidence
     return PASS, (
@@ -69,29 +69,3 @@ def run(args: dict) -> tuple[str, str, dict]:
         f"{len(stores)} declared store(s)"
     ), evidence
 
-
-def _count_sqlite(dsn: str, table: str, column: str, subject_id):
-    conn = sqlite3.connect(dsn)
-    try:
-        row = conn.execute(
-            f"SELECT COUNT(*) FROM {table} WHERE {column} = ?", (subject_id,)  # noqa: S608 -- identifiers already validated
-        ).fetchone()
-    except sqlite3.Error as exc:
-        return None, str(exc)
-    finally:
-        conn.close()
-    return row[0], None
-
-
-def _count_postgres(dsn: str, table: str, column: str, subject_id):
-    try:
-        import psycopg
-    except ImportError:
-        return None, "psycopg is not installed (pip install psycopg[binary]) for a postgres dsn"
-    try:
-        with psycopg.connect(dsn, connect_timeout=5) as conn, conn.cursor() as cur:
-            cur.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = %s", (subject_id,))  # noqa: S608
-            row = cur.fetchone()
-        return row[0], None
-    except Exception as exc:  # noqa: BLE001 - a bad connection/query is unverified, not a crash
-        return None, f"could not query postgres: {exc}"

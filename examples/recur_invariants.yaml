@@ -8,7 +8,7 @@
 #     -p 127.0.0.1:5544:5432 pgvector/pgvector:pg16
 #   PGPASSWORD=recur psql -h 127.0.0.1 -p 5544 -U recur -d recur \
 #     -f ../recur/app/schema.sql
-#   pip install invariant[postgres]
+#   pip install "invariant-verify[postgres]"
 #   invariant run examples/recur_invariants.yaml
 #   docker rm -f recur-demo-pg
 #

@@ -1,0 +1,5 @@
+{
+  "exit_code": 0,
+  "stdout": "[\n  {\n    \"name\": \"nightly-backup\",\n    \"last_seen\": 1797446386.1881092,\n    \"overdue_by_seconds\": null,\n    \"status\": \"ok\",\n    \"detail\": \"'nightly-backup' last pinged 10s ago, within its 1d interval\"\n  },\n  {\n    \"name\": \"hourly-sync\",\n    \"last_seen\": 1797446386.2393541,\n    \"overdue_by_seconds\": null,\n    \"status\": \"ok\",\n    \"detail\": \"'hourly-sync' last pinged 10s ago, within its 1h interval\"\n  }\n]\n",
+  "stderr": ""
+}

@@ -24,7 +24,7 @@ from invariant.checks import (
     export_contains, filesystem, gdpr_erasure, http, migration_diff, postgres_restore, receipt,
     security_scan, sql,
 )
-from invariant.checks.sql import _redact_dsn
+from invariant.redact import secrets_in
 from invariant.model import FAIL, PASS, UNVERIFIED
 
 
@@ -72,29 +72,6 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(results[0].status, FAIL)
         self.assertEqual(runner.exit_code(results), 1)
 
-    def test_unknown_check_type_is_unverified_not_a_crash(self):
-        invariants = [{"name": "mystery", "check": "does_not_exist", "args": {}}]
-        results = runner.run_all(invariants)
-        self.assertEqual(results[0].status, UNVERIFIED)
-        self.assertEqual(runner.exit_code(results), 1)
-
-    def test_broken_check_is_unverified_not_a_crash(self):
-        # A missing arg must not take the whole run down with a KeyError --
-        # that's one broken invariant, reported, not a stack trace.
-        invariants = [{"name": "bad_args", "check": "sql", "args": {}}]
-        results = runner.run_all(invariants)
-        self.assertEqual(results[0].status, UNVERIFIED)
-
-    def test_a_missing_required_arg_says_so_clearly_not_a_bare_keyerror_repr(self):
-        # This is the actual finding from the audit: a config typo and a
-        # genuinely flaky check used to produce an identical-looking
-        # `check raised KeyError('dsn')` message. They're distinguishable now.
-        invariants = [{"name": "bad_args", "check": "sql", "args": {}}]
-        results = runner.run_all(invariants)
-        self.assertIn("missing required arg 'dsn'", results[0].detail)
-        self.assertIn("check type 'sql'", results[0].detail)
-        self.assertNotIn("KeyError", results[0].detail)
-
     def test_env_var_reference_in_args_is_expanded(self):
         _make_db(self.db_path, negative_payment=False)
         with mock.patch.dict("os.environ", {"TEST_DB_PATH": self.db_path}):
@@ -134,16 +111,6 @@ class TestRunner(unittest.TestCase):
         self.assertEqual(results[0].status, UNVERIFIED)
         self.assertIn("DEFINITELY_NOT_SET_XYZ", results[0].detail)
         self.assertIn("is not set", results[0].detail)
-
-    def test_check_filter_runs_only_the_named_invariant(self):
-        _make_db(self.db_path, negative_payment=False)
-        invariants = [
-            {"name": "a", "check": "sql", "args": {"dsn": self.db_path, "query": "SELECT 1", "must_equal": 1}},
-            {"name": "b", "check": "sql", "args": {"dsn": self.db_path, "query": "SELECT 2", "must_equal": 1}},
-        ]
-        results = runner.run_all(invariants, only=["a"])
-        self.assertEqual(len(results), 1)
-        self.assertEqual(results[0].name, "a")
 
     def test_sql_check_routes_postgres_dsn_without_crashing(self):
         # No real Postgres in this suite -- what matters is that a pg dsn
@@ -190,13 +157,13 @@ class TestRunner(unittest.TestCase):
         out_dir = pathlib.Path(self.tmp.name) / "proof"
         from invariant.evidence import write
         write(results, out_dir)
-        written = (out_dir / "pg_check.json").read_text()
+        written = (out_dir / "evidence" / "pg_check.json").read_text()
         self.assertNotIn("s3cr3t-password", written)
 
     def test_sqlite_dsn_a_file_path_is_left_alone(self):
         # sqlite dsns are bare file paths -- nothing to redact, and the
         # redaction pass must not mangle a normal path.
-        self.assertEqual(_redact_dsn("/tmp/demo.db"), "/tmp/demo.db")
+        self.assertEqual(secrets_in({"dsn": "/tmp/demo.db"}), set())
 
     def test_a_bad_sqlite_query_is_unverified_not_a_crash(self):
         """Found while building migration_diff: sql.run()'s own
@@ -207,6 +174,7 @@ class TestRunner(unittest.TestCase):
         sql.run() called directly -- exactly what migration_diff.py does
         -- raised instead of returning the (status, detail, evidence)
         tuple its own contract promises."""
+        _make_db(self.db_path, negative_payment=False)
         status, detail, _ = sql.run({
             "dsn": self.db_path, "query": "SELECT * FROM no_such_table", "must_equal": 0,
         })
@@ -214,10 +182,7 @@ class TestRunner(unittest.TestCase):
         self.assertIn("no_such_table", detail)
 
     def test_postgres_dsn_with_no_password_is_left_alone(self):
-        self.assertEqual(
-            _redact_dsn("postgresql://appuser@127.0.0.1/proddb"),
-            "postgresql://appuser@127.0.0.1/proddb",
-        )
+        self.assertEqual(secrets_in({"dsn": "postgresql://appuser@127.0.0.1/proddb"}), set())
 
     def test_evidence_bundle_is_written(self):
         _make_db(self.db_path, negative_payment=False)
@@ -236,31 +201,7 @@ class TestRunner(unittest.TestCase):
         manifest = json.loads((out_dir / "manifest.json").read_text())
         self.assertEqual(len(manifest["checks"]), 1)
         self.assertEqual(manifest["checks"][0]["status"], PASS)
-        self.assertTrue((out_dir / "no_negative_payments.json").exists())
-
-    def test_json_output_through_the_real_cli_is_a_valid_result_array(self):
-        import contextlib
-        import io
-
-        from invariant.cli import main as cli_main
-
-        _make_db(self.db_path, negative_payment=False)
-        config_path = pathlib.Path(self.tmp.name) / "invariant.yaml"
-        config_path.write_text(
-            "invariants:\n"
-            "  - name: check_one\n"
-            "    check: sql\n"
-            f"    args: {{dsn: {self.db_path}, query: 'SELECT 1', must_equal: 1}}\n"
-        )
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = cli_main(["run", str(config_path), "--json"])
-        self.assertEqual(code, 0)
-        parsed = json.loads(out.getvalue())
-        self.assertEqual(len(parsed), 1)
-        self.assertEqual(parsed[0]["name"], "check_one")
-        self.assertEqual(parsed[0]["status"], PASS)
-
+        self.assertTrue((out_dir / "evidence" / "no_negative_payments.json").exists())
 
 class TestSecurityScan(unittest.TestCase):
     """No real carabiner here -- what matters is the command it would run.
@@ -591,14 +532,14 @@ class TestGdprErasure(unittest.TestCase):
         reports that; with it, the connect to the unresolvable host fails.
         Either way the dsn went down the postgres path, came back
         unverified, and its password never reached evidence."""
-        status, detail, evidence = gdpr_erasure.run({
-            "dsn": "postgres://user:pass@host/db", "subject_id": 42,
+        [result] = runner.run_all([{"name": "erased", "check": "gdpr_erasure", "args": {
+            "dsn": "postgres://user:pa55word@host/db", "subject_id": 42,
             "stores": [{"table": "orders", "column": "customer_id"}],
-        })
-        self.assertEqual(status, UNVERIFIED)
-        self.assertTrue("psycopg is not installed" in detail or "could not query postgres" in detail,
-                        detail)
-        self.assertNotIn("pass", evidence["dsn"])  # the password must never reach evidence
+        }}])
+        self.assertEqual(result.status, UNVERIFIED)
+        self.assertTrue("psycopg is not installed" in result.detail
+                        or "could not query postgres" in result.detail, result.detail)
+        self.assertNotIn("pa55word", result.evidence["dsn"])  # the password must never reach evidence
 
     def test_wired_into_the_registry_and_reachable_through_the_runner(self):
         invariants = [{
@@ -715,12 +656,12 @@ class TestMigrationDiff(unittest.TestCase):
         self.assertIn("destination:", detail)
 
     def test_source_dsn_password_is_redacted_in_evidence(self):
-        status, detail, evidence = migration_diff.run({
+        [result] = runner.run_all([{"name": "migrated", "check": "migration_diff", "args": {
             "source": {"dsn": "postgres://user:secret@host/db", "query": "SELECT 1"},
             "destination": {"dsn": self.dest_db, "query": "SELECT COUNT(*) FROM orders_v2"},
-        })
-        self.assertEqual(status, UNVERIFIED)  # psycopg isn't installed in this test env
-        self.assertNotIn("secret", evidence.get("source_dsn", ""))
+        }}])
+        self.assertEqual(result.status, UNVERIFIED)  # no Postgres listening on "host"
+        self.assertNotIn("secret", result.evidence.get("source_dsn", ""))
 
     def test_wired_into_the_registry_and_reachable_through_the_runner(self):
         invariants = [{

@@ -1,0 +1,5 @@
+{
+  "exit_code": 1,
+  "stdout": "{\n  \"schema_version\": 1,\n  \"status\": \"fail\",\n  \"results\": [\n    {\n      \"device_id\": \"145.254.160.237\",\n      \"mac\": \"00:00:01:00:00:00\",\n      \"seen\": true,\n      \"observed_domains\": [\n        \"pagead2.googlesyndication.com\",\n        \"www.ethereal.com\"\n      ],\n      \"direct_ips\": [],\n      \"status\": \"fail\",\n      \"detail\": \"'workstation' contacted domain(s) outside its declared allow-list: pagead2.googlesyndication.com\",\n      \"unexpected_domains\": [\n        \"pagead2.googlesyndication.com\"\n      ],\n      \"unexpected_ips\": []\n    }\n  ]\n}\n",
+  "stderr": ""
+}

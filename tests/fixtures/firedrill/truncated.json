@@ -1,0 +1,101 @@
+{
+  "exit_code": 1,
+  "stdout": "",
+  "stderr": "",
+  "report": {
+    "archive": {
+      "archive_version": "plain",
+      "format": "plain",
+      "restored_into_major": null,
+      "server_major": "16",
+      "server_version": "16.4",
+      "size_bytes": 227,
+      "source_dbname": null,
+      "target_major_requested": "16"
+    },
+    "dump": "app.sql",
+    "findings": [
+      {
+        "evidence": "app.sql",
+        "fix": "The backup is incomplete -- the job most likely ran out of disk or was killed. psql restores a truncated dump without any error, so the restore below will look clean while missing data.",
+        "message": "the plain-SQL dump doesn't end with pg_dump's '-- PostgreSQL database dump complete' line: it was cut off",
+        "rule": "ARCHIVE_TRUNCATED",
+        "severity": "critical",
+        "stage": "inspect"
+      },
+      {
+        "evidence": "",
+        "fix": "Start Docker and run again. This is deliberately not a pass: a verification that could not run has proved nothing.",
+        "message": "the restore could NOT be verified: failed to connect to the docker API at unix:///home/user/.docker/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /home/user/.docker/run/docker.sock: connect: no such file or directory",
+        "rule": "TARGET_UNAVAILABLE",
+        "severity": "critical",
+        "stage": "target"
+      }
+    ],
+    "ok": false,
+    "row_counts": {},
+    "rto_budget_seconds": null,
+    "stages": [
+      {
+        "detail": "227 bytes from local  unverified",
+        "name": "fetch",
+        "seconds": 0.0,
+        "status": "ok"
+      },
+      {
+        "detail": "16.4 (plain)",
+        "name": "inspect",
+        "seconds": 0.0,
+        "status": "ok"
+      },
+      {
+        "detail": "failed to connect to the docker API at unix:///home/user/.docker/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /home/user/.docker/run/docker.sock: connect: no such file or directory",
+        "name": "target",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "restore",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "smoke",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "structure",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "volume",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "semantics",
+        "seconds": 0.0,
+        "status": "not run"
+      },
+      {
+        "detail": "",
+        "name": "integrity",
+        "seconds": 0.0,
+        "status": "not run"
+      }
+    ],
+    "suppressed": [],
+    "tier": "full",
+    "total_seconds": 0.576,
+    "trend": "",
+    "verified": false,
+    "worst_severity": "critical"
+  }
+}

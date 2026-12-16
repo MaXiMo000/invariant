@@ -5,6 +5,12 @@ postgresql:// uses psycopg if it's installed -- not a hard dependency, same
 reasoning as firedrill/carabiner: most invariants never touch Postgres, so
 the checks that don't shouldn't pay for a driver they don't use.
 
+Every connection is read-only. SQLite files open with `mode=ro` (a missing
+file is an error, not a new empty database); Postgres queries run in a READ
+ONLY transaction. A query that tries to write is refused by the database and
+the check is unverified. This stops a mistaken query, not a hostile config:
+for a hard guarantee, connect as a role that can only SELECT.
+
 Args:
     dsn: a sqlite3 file path, or a postgres(ql):// connection string
     query: a query returning exactly one row of one column
@@ -12,83 +18,75 @@ Args:
 """
 from __future__ import annotations
 
+import pathlib
 import sqlite3
-from urllib.parse import urlsplit, urlunsplit
 
 from ..model import FAIL, PASS, UNVERIFIED
 
 _PG_SCHEMES = ("postgres://", "postgresql://")
 
+ARGS = {"dsn": "required", "query": "required", "must_equal": "required"}
 
-def _redact_dsn(dsn: str) -> str:
-    """Strip a password out of a DSN before it goes into evidence.
 
-    A postgres(ql):// DSN can carry `user:pass@host` -- evidence is meant to
-    be written to disk and handed to someone else to inspect, so a live
-    credential must never be one of the things it hands over. sqlite DSNs
-    are a bare file path with no credential to leak, and pass through
-    unchanged.
-    """
-    if not dsn.startswith(_PG_SCHEMES):
-        return dsn
-    parts = urlsplit(dsn)
-    if parts.password is None:
-        return dsn
-    netloc = f"{parts.username}:[REDACTED]@{parts.hostname}" if parts.username else "[REDACTED]@" + (parts.hostname or "")
-    if parts.port:
-        netloc += f":{parts.port}"
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+def placeholder(dsn: str) -> str:
+    """The parameter placeholder the dsn's driver expects."""
+    return "%s" if dsn.startswith(_PG_SCHEMES) else "?"
+
+
+def scalar(dsn: str, query: str, params: tuple = ()) -> tuple[object, str | None]:
+    """(first column of the first row, or None if no row; error or None),
+    over a read-only connection."""
+    if dsn.startswith(_PG_SCHEMES):
+        return _query_postgres(dsn, query, params)
+    if "://" in dsn:
+        scheme = dsn.split("://", 1)[0]
+        return None, f"unsupported dsn scheme {scheme!r}: use a SQLite file path or postgres(ql)://"
+    return _query_sqlite(dsn, query, params)
 
 
 def run(args: dict) -> tuple[str, str, dict]:
     dsn = args["dsn"]
     query = args["query"]
     expected = args["must_equal"]
-    safe_dsn = _redact_dsn(dsn)
 
-    if dsn.startswith(_PG_SCHEMES):
-        actual, err = _query_postgres(dsn, query)
-    else:
-        actual, err = _query_sqlite(dsn, query)
-
+    actual, err = scalar(dsn, query)
     if err:
-        return UNVERIFIED, err, {"dsn": safe_dsn, "query": query}
+        return UNVERIFIED, err, {"dsn": dsn, "query": query}
 
-    evidence = {"dsn": safe_dsn, "query": query, "actual": actual, "expected": expected}
+    evidence = {"dsn": dsn, "query": query, "actual": actual, "expected": expected}
     if actual == expected:
         return PASS, f"{query!r} = {actual!r}", evidence
     return FAIL, f"{query!r} = {actual!r}, expected {expected!r}", evidence
 
 
-def _query_sqlite(dsn: str, query: str):
-    conn = sqlite3.connect(dsn)
+def _query_sqlite(path: str, query: str, params: tuple):
     try:
-        row = conn.execute(query).fetchone()
+        conn = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + "?mode=ro", uri=True)
     except sqlite3.Error as exc:
-        # A bad query (typo'd table/column name, syntax error) used to
-        # propagate straight out of here uncaught -- the postgres path
-        # below already catches its own driver's exceptions the same way.
-        # invariant's own runner happens to catch this one level up, so it
-        # never took the whole tool down, but a check module calling
-        # _query_sqlite() directly (migration_diff does) got a real crash
-        # instead of the (status, detail, evidence) tuple its own contract
-        # promises -- found by testing this exact case, not assumed fine
-        # because the runner's own catch-all papered over it.
+        return None, f"cannot open {path} read-only: {exc}"
+    try:
+        row = conn.execute(query, params).fetchone()
+    except sqlite3.Error as exc:
+        # Returned, not raised: other check modules call this directly and
+        # rely on the (value, error) contract.
         return None, str(exc)
     finally:
         conn.close()
     return (row[0] if row else None), None
 
 
-def _query_postgres(dsn: str, query: str):
+def _query_postgres(dsn: str, query: str, params: tuple):
     try:
         import psycopg
     except ImportError:
-        return None, "psycopg is not installed (pip install psycopg[binary]) for a postgres dsn"
+        return None, 'psycopg is not installed (pip install "invariant-verify[postgres]") for a postgres dsn'
     try:
-        with psycopg.connect(dsn, connect_timeout=5) as conn, conn.cursor() as cur:
-            cur.execute(query)
-            row = cur.fetchone()
+        with psycopg.connect(dsn, connect_timeout=5) as conn:
+            conn.read_only = True  # every transaction on it starts BEGIN READ ONLY
+            with conn.cursor() as cur:
+                # None, not (), so a literal % in a parameterless query isn't a placeholder.
+                cur.execute(query, params or None)
+                row = cur.fetchone()
         return (row[0] if row else None), None
     except Exception as exc:  # noqa: BLE001 - a bad connection/query is unverified, not a crash
         return None, f"could not query postgres: {exc}"

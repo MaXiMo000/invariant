@@ -6,14 +6,14 @@
 # under it). This is only the `pip install` name: the CLI command, the
 # `invariant` package/import, and the GitHub repo all stay "invariant".
 name = "invariant-verify"
-version = "0.2.1"
-description = "Declare what must stay true. invariant runs the checks and writes a proof bundle, not just a pass/fail line."
+version = "0.3.0"
+description = "Declare what must stay true about your systems: invariant checks every line with a real verifier, keeps tamper-evident evidence, and never counts a check it could not run as a pass."
 requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 keywords = ["testing", "verification", "ci", "invariants", "assertions",
-            "postgres", "security", "evidence"]
+            "postgres", "security", "evidence", "proof", "signing"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -25,8 +25,8 @@ classifiers = [
 ]
 # PyYAML: the config format needs comments and readable multi-line diffs the
 # way GitHub Actions/docker-compose configs do; the checks themselves shell
-# out to firedrill/carabiner rather than importing them, so this is the only
-# dependency invariant has.
+# out to firedrill, carabiner, drift and escrow rather than importing them,
+# so this is the only dependency invariant has.
 dependencies = ["PyYAML>=6.0"]
 
 urls.Source = "https://github.com/MaXiMo000/invariant"
